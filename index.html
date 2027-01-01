@@ -1,0 +1,1949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluence Atlas (Demo)</title>
+<meta name="claude:search" content="Fluence Atlas (demo, work in progress) is a laser process simulator that maps accumulated fluence from overlapping Gaussian pulses in line and raster scans. You set the beam, pulse pitch, overlap and thresholds, then read 2D and 3D fluence maps, shot-count and (k_in, k_out) region maps, a region table and overlap sweeps. It looks like a desktop engineering workbench with a ribbon, workspace tree, settings panel and graphics window, similar to CAE or beam-analysis software.">
+<style>
+/* VOICE: desktop CAE workbench, quiet and exact
+   IDEA: the same shell as Grain Tracer (ribbon / workspace tree / settings / graphics + messages)
+   PICTURE: the fluence map itself, large in the graphics window
+   COLOUR and TYPE: one light chrome world, cobalt selection, system UI font, data colour only in plots
+   LAYOUT: 3 resizable panes + bottom message pane + status bar; stacks under 900px */
+:root {
+  color-scheme: light;
+  --app: #ececec; --chrome: #f6f6f6; --panel: #ffffff; --line: #cfcfcf; --line2: #e3e3e3;
+  --text: #1e1e1e; --text2: #555; --muted: #8c8c8c; --blue: #1f63b5; --sel: #cfe3f6; --hov: #e8f1fa;
+  --green: #2e8b3a; --orange: #d9822b; --red: #c0392b;
+  --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html, body { height: 100%; }
+body { margin: 0; background: var(--app); color: var(--text); font: 12px/1.4 var(--ui); -webkit-font-smoothing: antialiased; overflow: hidden; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, input, select { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; flex: none; }
+svg.I { width: 30px; height: 30px; flex: none; }
+#app { height: 100%; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+.appbar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; background: var(--chrome); border-bottom: 1px solid var(--line2); }
+.appbar .logo { width: 20px; height: 20px; }
+.appbar .qa { display: flex; gap: 2px; }
+.qbtn { width: 24px; height: 22px; display: grid; place-items: center; border: 1px solid transparent; background: none; border-radius: 3px; cursor: pointer; padding: 0; }
+.qbtn:hover { background: var(--hov); border-color: #bcd6ef; }
+.qbtn:disabled { opacity: .35; cursor: default; background: none; border-color: transparent; }
+.qbtn[aria-pressed="true"] { background: var(--sel); border-color: #8fbbe6; }
+.demo-badge { flex: none; margin-left: 6px; padding: 1px 8px; border: 1px solid #e5c27a; border-radius: 9px; background: #fff6e2; color: #8a5a00; font-size: 11px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.appbar .ttl { flex: 1; text-align: center; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 80px; }
+.rtabs { display: flex; gap: 2px; padding: 0 8px; background: var(--chrome); }
+.rtab { border: 0; background: none; padding: 6px 12px 5px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; }
+.rtab:hover { color: var(--blue); }
+.rtab[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); }
+.ribbon { background: var(--chrome); border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; }
+.rpage { display: flex; align-items: stretch; min-width: max-content; padding: 4px 4px 0; height: 104px; }
+.rgroup { display: flex; flex-direction: column; padding: 0 5px; border-right: 1px solid var(--line2); }
+.rgroup:last-child { border-right: 0; }
+.rbody { display: flex; align-items: flex-start; gap: 2px; flex: 1; }
+.rlabel { text-align: center; color: var(--text2); font-size: 11.5px; padding: 3px 0 4px; }
+.bbtn { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 44px; padding: 4px 3px; border: 1px solid transparent; background: none; border-radius: 3px; cursor: pointer; text-align: center; line-height: 1.15; }
+.bbtn span { font-size: 12px; white-space: nowrap; }
+.bbtn:hover, .sbtn:hover { background: var(--hov); border-color: #bcd6ef; }
+.bbtn[aria-pressed="true"], .sbtn[aria-pressed="true"] { background: var(--sel); border-color: #8fbbe6; }
+.bbtn:disabled, .sbtn:disabled { opacity: .45; cursor: default; background: none; border-color: transparent; }
+.scol { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; }
+.sbtn { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border: 1px solid transparent; background: none; border-radius: 3px; cursor: pointer; white-space: nowrap; height: 24px; }
+.rfield { display: flex; align-items: center; gap: 6px; height: 24px; white-space: nowrap; color: var(--text2); }
+.rfield select, .rfield input { height: 22px; }
+.bbtn, .qbtn { position: relative; }
+.rdot { position: absolute; top: 3px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 1.5px var(--chrome); pointer-events: none; }
+.qbtn .rdot { top: 0; right: 0; width: 7px; height: 7px; }
+.dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); display: inline-block; flex: none; }
+.work { display: grid; grid-template-columns: var(--cols, var(--tw, 250px) 5px var(--sw, 330px) 5px minmax(0, 1fr)); padding: 6px; min-height: 0; }
+.right { display: grid; grid-template-rows: var(--rows, minmax(0, 1fr) 5px var(--bh, 170px)); min-width: 0; min-height: 0; }
+.split.v { cursor: col-resize; } .split.h { cursor: row-resize; } .split:hover { background: #cfe0f2; }
+.pane { background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.phead { display: flex; align-items: center; padding: 6px 10px 2px; }
+.phbtns { margin-left: auto; display: flex; gap: 2px; }
+.ptitle { font-size: 21px; font-weight: 300; color: #2b2b2b; letter-spacing: -.01em; }
+.psub { padding: 0 10px 6px; color: var(--blue); font-size: 12.5px; }
+.pbody { flex: 1; overflow: auto; min-height: 0; }
+.tree { list-style: none; margin: 0; padding: 4px 0 8px; }
+.tn { display: flex; align-items: center; gap: 5px; height: 21px; padding-right: 8px; cursor: default; white-space: nowrap; user-select: none; }
+.tn:hover { background: var(--hov); }
+.tn[aria-selected="true"] { background: var(--sel); }
+.tn .tw { width: 12px; height: 12px; display: grid; place-items: center; color: #777; flex: none; cursor: pointer; }
+.tn .tl { overflow: hidden; text-overflow: ellipsis; }
+.tn .tb { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tn.off .tl { color: var(--muted); }
+.tn.act > .tl { font-weight: 600; }
+.sform { padding-bottom: 14px; }
+details.sec { border-bottom: 1px solid var(--line2); }
+details.sec > summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; color: var(--blue); font-size: 13px; cursor: pointer; user-select: none; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid #555; border-bottom: 1.5px solid #555; transform: rotate(-45deg); margin: 0 4px 0 2px; transition: transform .12s; }
+details.sec[open] > summary::before { transform: rotate(45deg); }
+.sbody { padding: 2px 12px 10px 26px; display: flex; flex-direction: column; gap: 7px; }
+.f { display: flex; flex-direction: column; gap: 3px; }
+.funit { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 6px; align-items: center; }
+.funit span { color: var(--text2); white-space: nowrap; }
+.g2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px 10px; }
+input[type=number], input[type=text], select { width: 100%; height: 23px; padding: 1px 6px; border: 1px solid #b9b9b9; border-radius: 2px; background: #fff; font-variant-numeric: tabular-nums; }
+input[readonly] { background: #f4f4f4; color: var(--text2); }
+input:focus, select:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+input.bad { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.chk { display: flex; align-items: center; gap: 6px; }
+.chk input { margin: 0; accent-color: var(--blue); }
+.btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn { height: 24px; padding: 0 12px; border: 1px solid #adadad; background: linear-gradient(#fdfdfd, #ececec); border-radius: 2px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { border-color: #7ea9d6; background: linear-gradient(#fbfdff, #e3eef9); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.go { border-color: #2b7a34; background: linear-gradient(#4aa654, #2e8b3a); color: #fff; }
+.note { color: var(--text2); font-size: 11.5px; line-height: 1.45; }
+.note.warn { color: #b06a00; } .note.err { color: var(--red); }
+.ptab { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ptab th, .ptab td { padding: 3px 6px; border-bottom: 1px solid var(--line2); text-align: left; white-space: nowrap; }
+.ptab th { font-weight: 400; color: var(--text2); width: 55%; }
+.ptab td { text-align: right; }
+.wtbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.wtbl th { font-weight: 400; color: var(--text2); text-align: left; padding: 2px 4px; }
+.wtbl td { padding: 2px 2px; }
+.wtbl td.r { text-align: right; color: var(--text2); padding: 2px 4px; white-space: nowrap; }
+.xbtn { border: 0; background: none; color: #888; cursor: pointer; padding: 0 4px; }
+.xbtn:hover { color: #c00; }
+.badge { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 16px; border: 1px solid; }
+.badge.Pass { color: var(--green); border-color: #9cc9a3; background: #eef8f0; }
+.badge.Warning { color: #b06a00; border-color: #e5c27a; background: #fff6e2; }
+.badge.Fail { color: var(--red); border-color: #e6a39c; background: #fdeeec; }
+.badge.NA { color: var(--muted); border-color: var(--line); background: #f6f6f6; }
+.wtabs { display: flex; align-items: flex-end; padding: 4px 6px 0; border-bottom: 1px solid var(--line2); background: #fafafa; overflow: hidden; }
+.wtab { border: 0; background: none; padding: 5px 11px 6px; cursor: pointer; color: var(--text2); border-bottom: 2px solid transparent; font-size: 12.5px; white-space: nowrap; }
+.wtab:hover { color: var(--blue); }
+.wtab[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); }
+.gtabs { padding: 5px 6px 0; gap: 6px; }
+.itabs { display: flex; align-items: flex-end; gap: 1px; min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.itab { position: relative; display: flex; align-items: center; gap: 6px; height: 28px; min-width: 64px; max-width: 180px; flex: 0 1 180px; padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; background: none; color: var(--text2); cursor: pointer; font-size: 12.5px; user-select: none; }
+.itab:hover { background: #eef1f5; }
+.itab .nm2 { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.itab .x { width: 18px; height: 18px; border-radius: 50%; border: 0; background: none; color: #888; display: grid; place-items: center; padding: 0; cursor: pointer; visibility: hidden; }
+.itab:hover .x, .itab.on .x { visibility: visible; }
+.itab .x:hover { background: #dde3ea; color: #c00; }
+.itab.on { background: var(--panel); border-color: var(--line2); color: var(--blue); margin-bottom: -1px; height: 29px; z-index: 1; }
+.vtabs { margin-left: auto; display: flex; }
+.gtool { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line2); flex-wrap: nowrap; overflow: hidden; }
+.gtool .qbtn { width: 31px; height: 32px; border-radius: 4px; }
+.gtool svg.i { width: 22px; height: 22px; }
+.gsep { width: 1px; height: 24px; background: var(--line); margin: 0 5px; flex: none; }
+.gtool .rfield { margin-left: 4px; }
+.gtool select { width: auto; }
+.gbody { position: relative; flex: 1; min-height: 0; }
+.stage { position: absolute; inset: 0; background: linear-gradient(#ffffff, #dfe5ec); overflow: hidden; touch-action: none; }
+.stage canvas, .plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.plot { position: absolute; inset: 0; background: #fff; }
+#p3d { position: absolute; inset: 0; background: #fff; }
+.rtbl { position: absolute; inset: 0; overflow: auto; background: #fff; padding: 10px 14px 12px; }
+.gbody.has-stale .rtbl { padding-top: 44px; }
+.gbody.has-stale .plot { top: 38px; }
+.rtbl h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.rtbl table { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; margin-bottom: 14px; }
+.rtbl th { font-weight: 500; color: var(--text2); text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--line); background: #fafafa; position: sticky; top: -10px; }
+.rtbl td { text-align: right; padding: 3px 10px; border-bottom: 1px solid var(--line2); }
+.rtbl th:first-child, .rtbl td:first-child { text-align: left; }
+.rtbl tr.sel td { background: var(--sel); }
+.rtbl tbody tr { cursor: pointer; }
+.rtbl tbody tr:hover td { background: var(--hov); }
+.rtbl .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; border: 1px solid rgba(0,0,0,.25); }
+.rtbl .tnote { margin: -8px 0 12px; color: var(--text2); font-size: 11px; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--text2); pointer-events: none; }
+.empty b { display: block; font-size: 15px; font-weight: 400; color: #333; margin-bottom: 4px; }
+.linkbtn { margin-top: 10px; border: 0; background: none; color: var(--blue); cursor: pointer; text-decoration: underline; pointer-events: auto; padding: 0; }
+.tip { position: absolute; z-index: 5; pointer-events: none; background: #fffff4; color: #222; border: 1px solid #b8b8a0; box-shadow: 0 1px 3px rgba(0,0,0,.15); padding: 4px 7px; font-size: 11.5px; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cbar { position: absolute; right: 18px; top: 18px; bottom: 18px; width: 70px; z-index: 3; pointer-events: none; display: flex; flex-direction: column; }
+.cbar .ct { font-size: 11.5px; color: #222; margin-bottom: 6px; white-space: nowrap; transform: translateX(-40px); }
+.cbar .cb { position: relative; flex: 1; width: 100%; max-height: 420px; }
+.cbar canvas { position: absolute; left: 0; top: 0; width: 16px; height: 100%; border: 1px solid #555; }
+.cbar .tk { position: absolute; left: 21px; font-size: 11px; color: #222; transform: translateY(-50%); font-variant-numeric: tabular-nums; }
+.cbar .tk::before { content: ""; position: absolute; left: -5px; top: 50%; width: 4px; border-top: 1px solid #333; }
+.lgd { position: absolute; right: 14px; top: 14px; z-index: 4; background: rgba(255,255,255,.94); border: 1px solid #999; padding: 4px 0; font-size: 11.5px; max-height: calc(100% - 28px); overflow: auto; max-width: 46%; }
+.lgd .lgh { padding: 0 8px 3px; border-bottom: 1px solid #e2e2e2; margin-bottom: 2px; color: #333; }
+.lgd .lgi { display: flex; align-items: center; gap: 6px; padding: 1px 8px; white-space: nowrap; cursor: pointer; }
+.lgd .lgi:hover { background: var(--hov); }
+.lgd .lgi.on { background: var(--sel); }
+.lgd .sw { width: 14px; height: 10px; border: 1px solid rgba(0,0,0,.35); flex: none; }
+.lgd .lgi span.v { margin-left: auto; padding-left: 10px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.stale { position: absolute; left: 12px; top: 10px; z-index: 8; max-width: calc(100% - 24px); background: #fff6e2; border: 1px solid #e5c27a; color: #8a5a00; padding: 3px 8px; font-size: 11.5px; border-radius: 3px; }
+.mbody { flex: 1; overflow: auto; min-height: 0; font-variant-numeric: tabular-nums; }
+.log { padding: 4px 10px; }
+.log div { padding: 1px 0; color: #333; }
+.log .t { color: var(--muted); margin-right: 8px; }
+.log .w { color: #b5551a; } .log .e { color: var(--red); } .log .ok { color: var(--green); }
+.prog { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pr { display: grid; grid-template-columns: 150px minmax(0, 1fr) 60px; gap: 10px; align-items: center; }
+.pr .bar { height: 10px; border: 1px solid #b9b9b9; background: #f4f4f4; }
+.pr .bar i { display: block; height: 100%; background: linear-gradient(#5aa9e8, #2b78c6); width: 0; }
+.pr span:last-child { text-align: right; color: var(--text2); }
+.dtab { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dtab th, .dtab td { padding: 2px 8px; border-right: 1px solid var(--line2); border-bottom: 1px solid var(--line2); text-align: right; white-space: nowrap; }
+.dtab th { position: sticky; top: 0; background: #f3f3f3; font-weight: 400; color: #333; }
+.statusbar { display: flex; align-items: center; gap: 16px; height: 24px; padding: 0 12px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--text2); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.statusbar .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .cxy { color: var(--blue); font-variant-numeric: tabular-nums; }
+.statusbar .busy { color: var(--blue); }
+.modal-back { position: fixed; inset: 0; z-index: 60; background: rgba(30,36,44,.28); display: grid; place-items: center; }
+.dlg { width: min(520px, calc(100vw - 32px)); background: var(--panel); border: 1px solid #b9b9b9; border-radius: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.25); font-size: 12.5px; }
+.dlg-h { padding: 12px 16px 6px; font-size: 15px; font-weight: 500; }
+.dlg-b { padding: 4px 16px 10px; display: flex; flex-direction: column; gap: 8px; }
+.dlg-b p { margin: 0; line-height: 1.5; }
+.dlg-b textarea { width: 100%; height: 200px; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; border: 1px solid #b9b9b9; padding: 6px; resize: vertical; }
+.dlg-f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--line2); }
+@media (max-width: 900px) {
+  body { overflow: auto; } #app { height: auto; }
+  .work { grid-template-columns: minmax(0, 1fr) !important; padding: 6px; gap: 6px; }
+  .split { display: none; }
+  .tree-pane { max-height: 220px; } #setPane { max-height: 420px; }
+  .right { grid-template-rows: 62vh 6px 200px !important; }
+  .appbar .ttl { padding-right: 0; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <radialGradient id="gBeam" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fde725"/><stop offset=".45" stop-color="#21918c"/><stop offset="1" stop-color="#440154"/></radialGradient>
+  </defs>
+  <symbol id="logo" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="6" fill="#1d2a3a"/><g fill="none" stroke="#ffb000" stroke-width="1.5"><circle cx="11" cy="16" r="6.5"/><circle cx="16" cy="16" r="6.5" opacity=".8"/><circle cx="21" cy="16" r="6.5" opacity=".6"/></g><path d="M4 26h24" stroke="#5aa9e8" stroke-width="1.4"/><path d="M5 26c4-1 5-9 11-9s7 8 11 9" fill="none" stroke="#5aa9e8" stroke-width="1.4"/></symbol>
+  <symbol id="i-new" viewBox="0 0 32 32"><path d="M7 3h13l6 6v20H7z" fill="#fff" stroke="#5f6b77" stroke-width="1.4"/><path d="M20 3v6h6" fill="none" stroke="#5f6b77" stroke-width="1.4"/><circle cx="23" cy="23" r="6" fill="#2e8b3a"/><path d="M20 23h6M23 20v6" stroke="#fff" stroke-width="1.8"/></symbol>
+  <symbol id="i-open" viewBox="0 0 32 32"><path d="M3 8h9l3 3h12v15H3z" fill="#f0c25c" stroke="#a87c1d"/><path d="M3 26l4-11h23l-4 11z" fill="#f7d67e" stroke="#a87c1d"/></symbol>
+  <symbol id="i-save" viewBox="0 0 32 32"><path d="M4 4h20l4 4v20H4z" fill="#3b5f8a"/><rect x="9" y="4" width="13" height="8" fill="#e6eef7"/><rect x="18" y="5.5" width="2.5" height="5" fill="#3b5f8a"/><rect x="8" y="16" width="16" height="10" rx="1" fill="#fff"/><path d="M11 19.5h10M11 22.5h10" stroke="#9aa5b1"/></symbol>
+  <symbol id="i-run" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="4" fill="#2e8b3a"/><path d="M12 9.5v13l11-6.5z" fill="#fff"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="4" fill="#c83c3b"/><rect x="10.5" y="10.5" width="11" height="11" rx="1" fill="#fff"/></symbol>
+  <symbol id="i-sweep" viewBox="0 0 32 32"><path d="M4 27h25M4 4v23" stroke="#444"/><path d="M6 25h4v-6h4v-4h4v-3h4v-2h5v15z" fill="#5aa9e8"/><path d="M6 25h4v-3h4v-3h4v-2h4v-1h5v9z" fill="#21918c"/><path d="M6 25h4v-1h4v-2h4v-1h4v-1h5v5z" fill="#fde725" stroke="#9c8a12" stroke-width=".6"/></symbol>
+  <symbol id="i-valid" viewBox="0 0 32 32"><rect x="5" y="3" width="22" height="26" rx="2" fill="#fff" stroke="#5f6b77" stroke-width="1.4"/><path d="M9 10l2 2 4-4M9 18l2 2 4-4" fill="none" stroke="#2e8b3a" stroke-width="2"/><path d="M18 10.5h6M18 18.5h6M9 25h15" stroke="#9aa5b1" stroke-width="1.6"/></symbol>
+  <symbol id="i-beam" viewBox="0 0 32 32"><path d="M3 27h26" stroke="#444" stroke-width="1.4"/><path d="M3 26.5c5-1 6.5-20 13-20s8 19 13 20" fill="url(#gBeam)" stroke="#3b5f8a" stroke-width="1.4"/><path d="M7 19h18M10 12h12" stroke="#c0398f" stroke-width="1.2" stroke-dasharray="2 1.5"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 32 32"><g fill="#1f63b5"><circle cx="6" cy="8" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="24" cy="8" r="2"/><circle cx="24" cy="16" r="2"/><circle cx="18" cy="16" r="2"/><circle cx="12" cy="16" r="2"/><circle cx="6" cy="16" r="2"/><circle cx="6" cy="24" r="2"/><circle cx="12" cy="24" r="2"/><circle cx="18" cy="24" r="2"/><circle cx="24" cy="24" r="2"/></g><path d="M6 8h18c3 0 3 8 0 8H6c-3 0-3 8 0 8h18" fill="none" stroke="#e0601f" stroke-width="1.2"/></symbol>
+  <symbol id="i-domain" viewBox="0 0 32 32"><g fill="none" stroke="#9aa5b1" stroke-width="1"><circle cx="8" cy="10" r="6"/><circle cx="16" cy="10" r="6"/><circle cx="24" cy="10" r="6"/><circle cx="8" cy="22" r="6"/><circle cx="16" cy="22" r="6"/><circle cx="24" cy="22" r="6"/></g><rect x="8" y="10" width="8" height="12" fill="#cfe3f6" fill-opacity=".7" stroke="#1f63b5" stroke-width="1.8" stroke-dasharray="3 2"/></symbol>
+  <symbol id="i-thresh" viewBox="0 0 32 32"><path d="M3 27h26" stroke="#444" stroke-width="1.4"/><path d="M3 26.5c5-1 6.5-20 13-20s8 19 13 20" fill="none" stroke="#3b5f8a" stroke-width="1.6"/><path d="M3 13h26" stroke="#c0398f" stroke-width="1.6"/><path d="M3 20h26" stroke="#e0601f" stroke-width="1.6"/></symbol>
+  <symbol id="i-cadd" viewBox="0 0 32 32"><path d="M3 9h20v16H3z" fill="#d6dbe1" stroke="#4f6a8a" stroke-width="1.4"/><path d="M3 9l3-4h9l3 4" fill="#e6e9ed" stroke="#4f6a8a" stroke-width="1.2"/><circle cx="24" cy="22" r="6.5" fill="#2e8b3a"/><path d="M21 22h6M24 19v6" stroke="#fff" stroke-width="1.9"/></symbol>
+  <symbol id="i-dup" viewBox="0 0 32 32"><rect x="10" y="9" width="16" height="19" rx="2" fill="#fff" stroke="#5f6b77" stroke-width="1.6"/><path d="M6 22V6a2 2 0 0 1 2-2h13" fill="none" stroke="#5f6b77" stroke-width="1.6"/><path d="M14 18.5h8M18 14.5v8" stroke="#1f63b5" stroke-width="1.8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 32 32"><path d="M4 7h24v18H4z" fill="#d6dbe1" stroke="#4f6a8a" stroke-width="1.4"/><circle cx="23" cy="22" r="6.5" fill="#c83c3b"/><path d="M20.5 19.5l5 5M25.5 19.5l-5 5" stroke="#fff" stroke-width="2"/></symbol>
+  <symbol id="i-acc" viewBox="0 0 32 32"><defs><linearGradient id="gV" x1="0" x2="1"><stop offset="0" stop-color="#440154"/><stop offset=".5" stop-color="#21918c"/><stop offset="1" stop-color="#fde725"/></linearGradient></defs><rect x="3" y="6" width="26" height="20" fill="url(#gV)"/><path d="M3 11c6 4 10 4 13 0s7-4 13 0M3 21c6-4 10-4 13 0s7 4 13 0" fill="none" stroke="#fff" stroke-opacity=".7"/><rect x="3" y="6" width="26" height="20" fill="none" stroke="#555"/></symbol>
+  <symbol id="i-smax" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#440154"/><g fill="#fde725"><circle cx="8" cy="16" r="4"/><circle cx="16" cy="16" r="4"/><circle cx="24" cy="16" r="4"/></g><g fill="#21918c"><circle cx="12" cy="16" r="2"/><circle cx="20" cy="16" r="2"/></g><rect x="3" y="6" width="26" height="20" fill="none" stroke="#555"/></symbol>
+  <symbol id="i-count" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#fff" stroke="#555"/><path d="M3 12.7h26M3 19.3h26M11.7 6v20M20.3 6v20" stroke="#bbb"/><g font-family="Arial" font-size="5.6" font-weight="700" text-anchor="middle"><text x="7.4" y="11.3" fill="#3b5f8a">1</text><text x="16" y="11.3" fill="#21918c">3</text><text x="24.7" y="11.3" fill="#3b5f8a">2</text><text x="7.4" y="18" fill="#21918c">4</text><text x="16" y="18" fill="#c0398f">6</text><text x="24.7" y="18" fill="#21918c">4</text><text x="7.4" y="24.6" fill="#3b5f8a">2</text><text x="16" y="24.6" fill="#21918c">3</text><text x="24.7" y="24.6" fill="#3b5f8a">1</text></g></symbol>
+  <symbol id="i-regime" viewBox="0 0 32 32"><path d="M3 6h10l-1 8-9 2z" fill="#e57373"/><path d="M13 6h9l-3 9-7-1z" fill="#64b5f6"/><path d="M22 6h7v9l-10 0z" fill="#81c784"/><path d="M3 16l9-2 7 1-2 11H3z" fill="#ffd54f"/><path d="M19 15h10v11H17z" fill="#ba68c8"/><rect x="3" y="6" width="26" height="20" fill="none" stroke="#555"/></symbol>
+  <symbol id="i-rmean" viewBox="0 0 32 32"><path d="M3 6h10l-1 8-9 2z" fill="#3b528b"/><path d="M13 6h9l-3 9-7-1z" fill="#21918c"/><path d="M22 6h7v9l-10 0z" fill="#5ec962"/><path d="M3 16l9-2 7 1-2 11H3z" fill="#fde725"/><path d="M19 15h10v11H17z" fill="#440154"/><rect x="3" y="6" width="26" height="20" fill="none" stroke="#555"/></symbol>
+  <symbol id="i-order" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#fff" stroke="#555"/><path d="M6 21h20" stroke="#9aa5b1" stroke-width="1.4"/><circle cx="8" cy="21" r="2.4" fill="#2e8b3a"/><circle cx="24" cy="21" r="2.4" fill="#c83c3b"/><path d="M8 12l4-3v6zM24 12l-4-3v6z" fill="#3b5f8a"/><path d="M12 12h8" stroke="#3b5f8a" stroke-width="1.6"/></symbol>
+  <symbol id="i-cum" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#e9eef4" stroke="#555"/><path d="M3 16c7-8 19-8 26 0M3 16c7 8 19 8 26 0" fill="#9fb7d4"/><path d="M8 16c4-4 12-4 16 0M8 16c4 4 12 4 16 0" fill="#1f63b5"/></symbol>
+  <symbol id="i-3d" viewBox="0 0 32 32"><path d="M3 22l13 6 13-6-13-6z" fill="#e9eef4" stroke="#6c7a89"/><path d="M6 21c3-1 5-14 10-14s7 13 10 14l-10 5z" fill="url(#gBeam)" stroke="#3b5f8a" stroke-width="1.2"/></symbol>
+  <symbol id="i-profile" viewBox="0 0 32 32"><path d="M4 27h25M4 4v23" stroke="#444"/><path d="M5 25c4 0 5-15 8-15s3 5 5 5 3-9 6-9 3 19 6 19" fill="none" stroke="#2a78d6" stroke-width="2"/><path d="M4 13h25" stroke="#c0398f" stroke-dasharray="2 2"/></symbol>
+  <symbol id="i-table" viewBox="0 0 32 32"><rect x="4" y="6" width="24" height="20" fill="#fff" stroke="#555" stroke-width="1.6"/><path d="M4 12h24M4 18h24M13 6v20" stroke="#555" stroke-width="1.4"/></symbol>
+  <symbol id="i-uni" viewBox="0 0 32 32"><path d="M4 27h25M4 4v23" stroke="#444"/><path d="M5 16h24" stroke="#2e8b3a" stroke-width="1.4" stroke-dasharray="2 2"/><path d="M5 17c3-3 5 2 8-1s4 2 7-1 5 2 8 0" fill="none" stroke="#2a78d6" stroke-width="2"/><path d="M5 9h24M5 23h24" stroke="#c0398f" stroke-width="1.2"/></symbol>
+  <symbol id="i-csv" viewBox="0 0 32 32"><path d="M6 3h14l6 6v20H6z" fill="#fff" stroke="#5f6b77"/><path d="M20 3v6h6" fill="none" stroke="#5f6b77"/><path d="M9.5 10h3.5M15 10h3.5M9.5 14h3.5M15 14h3.5" stroke="#8a97a6" stroke-width="1.6"/><rect x="2" y="19" width="19" height="10" rx="1.5" fill="#4b5563"/><text x="11.5" y="27" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="7.6" font-weight="700" fill="#fff">CSV</text></symbol>
+  <symbol id="i-png" viewBox="0 0 32 32"><path d="M6 3h14l6 6v20H6z" fill="#fff" stroke="#5f6b77"/><path d="M20 3v6h6" fill="none" stroke="#5f6b77"/><path d="M9 25l5-6 3 3 3-4 3 7z" fill="#2fa1f0"/><circle cx="13" cy="14" r="2" fill="#f9b52c"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 32 32"><rect x="10" y="9" width="15" height="19" rx="2" fill="#fff" stroke="#5f6b77" stroke-width="1.6"/><path d="M7 22V6a2 2 0 0 1 2-2h12" fill="none" stroke="#5f6b77" stroke-width="1.6"/><path d="M13.5 15h8M13.5 19h8M13.5 23h5" stroke="#2f7de1" stroke-width="1.6"/></symbol>
+  <symbol id="i-zin" viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#e8f1fa" stroke="#1f63b5" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f63b5" stroke-width="3" stroke-linecap="round"/><path d="M9 13h8M13 9v8" stroke="#1f63b5" stroke-width="2"/></symbol>
+  <symbol id="i-zout" viewBox="0 0 32 32"><circle cx="13" cy="13" r="8" fill="#e8f1fa" stroke="#1f63b5" stroke-width="2"/><path d="M19 19l8 8" stroke="#1f63b5" stroke-width="3" stroke-linecap="round"/><path d="M9 13h8" stroke="#1f63b5" stroke-width="2"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 32 32"><rect x="9" y="10" width="14" height="12" fill="#cfe3f6" stroke="#1f63b5"/><path d="M4 9V4h5M23 4h5v5M28 23v5h-5M9 28H4v-5" fill="none" stroke="#1f63b5" stroke-width="2"/></symbol>
+  <symbol id="i-pan" viewBox="0 0 32 32"><path d="M16 3v26M3 16h26" stroke="#3b5f8a" stroke-width="2"/><path d="M16 3l-4 4h8zM16 29l-4-4h8zM3 16l4-4v8zM29 16l-4-4v8z" fill="#3b5f8a"/></symbol>
+  <symbol id="i-probe" viewBox="0 0 32 32"><circle cx="16" cy="16" r="9" fill="none" stroke="#c0398f" stroke-width="2"/><path d="M16 3v8M16 21v8M3 16h8M21 16h8" stroke="#c0398f" stroke-width="2"/><circle cx="16" cy="16" r="2" fill="#c0398f"/></symbol>
+  <symbol id="i-contour" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#fff" stroke="#555"/><ellipse cx="16" cy="16" rx="11" ry="7" fill="none" stroke="#e0601f" stroke-width="1.6"/><ellipse cx="16" cy="16" rx="6" ry="3.6" fill="none" stroke="#c0398f" stroke-width="1.6"/></symbol>
+  <symbol id="i-centers" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#dfe5ec" stroke="#555"/><g fill="#fff" stroke="#1d2a3a" stroke-width="1.2"><circle cx="8" cy="12" r="1.8"/><circle cx="16" cy="12" r="1.8"/><circle cx="24" cy="12" r="1.8"/><circle cx="8" cy="20" r="1.8"/><circle cx="16" cy="20" r="1.8"/><circle cx="24" cy="20" r="1.8"/></g></symbol>
+  <symbol id="i-cellbox" viewBox="0 0 32 32"><rect x="3" y="6" width="26" height="20" fill="#dfe5ec" stroke="#555"/><rect x="9" y="10" width="12" height="12" fill="none" stroke="#1d2a3a" stroke-width="1.8" stroke-dasharray="3 2"/></symbol>
+  <symbol id="i-pset" viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="1.5" fill="#f4f6f9" stroke="#6c7a89"/><path d="M3 7.5h26" stroke="#6c7a89"/><rect x="5" y="9" width="9" height="16" fill="#b9d3ee" stroke="#3b5f8a" stroke-width=".9"/><path d="M7 13h5M7 16.5h5M7 20h5" stroke="#3b5f8a" stroke-width="1.3"/><rect x="16" y="9" width="11" height="16" fill="#fff" stroke="#b8c1cc" stroke-width=".9"/></symbol>
+  <symbol id="i-pmsg" viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="1.5" fill="#f4f6f9" stroke="#6c7a89"/><path d="M3 7.5h26" stroke="#6c7a89"/><rect x="5" y="9" width="22" height="8" fill="#fff" stroke="#b8c1cc" stroke-width=".9"/><rect x="5" y="19" width="22" height="6" fill="#f3d27a" stroke="#9c7a1c" stroke-width=".9"/><path d="M8 21.3h10M8 23.3h14" stroke="#6b520e" stroke-width="1"/></symbol>
+  <symbol id="i-layout" viewBox="0 0 32 32"><rect x="3" y="5" width="26" height="22" rx="1.5" fill="#f4f6f9" stroke="#6c7a89"/><rect x="5" y="9" width="6" height="16" fill="#b9d3ee" stroke="#3b5f8a" stroke-width=".9"/><rect x="13" y="9" width="14" height="10" fill="#fff" stroke="#3b5f8a" stroke-width=".9"/><rect x="13" y="21" width="14" height="4" fill="#f3d27a" stroke="#9c7a1c" stroke-width=".9"/><path d="M3 7.5h26" stroke="#6c7a89"/><circle cx="25" cy="24" r="5.4" fill="#2e8b3a"/><path d="M22.4 24a2.6 2.6 0 104-2.2" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M25.2 20.2l1.9 1.7-2.3 1.1z" fill="#fff"/></symbol>
+  <symbol id="i-import" viewBox="0 0 32 32"><rect x="3" y="4" width="20" height="16" rx="2" fill="#1d2a3a"/><circle cx="13" cy="12" r="5" fill="url(#gBeam)"/><path d="M24 14v12M19 21l5 5 5-5" fill="none" stroke="#1f63b5" stroke-width="2.2"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 32 32"><path d="M4 27h25M4 4v23" stroke="#444"/><path d="M5 25c5 0 5-17 11-17s6 17 11 17" fill="none" stroke="#2a78d6" stroke-width="1.8"/><path d="M5 25c4 0 6-14 9-15 3 0 4 4 6 4s3-4 4-4 2 15 5 15" fill="none" stroke="#e0601f" stroke-width="1.8" stroke-dasharray="3 2"/></symbol>
+  <symbol id="i-recipe" viewBox="0 0 32 32"><path d="M7 3h15l4 4v22H7z" fill="#fff" stroke="#5f6b77" stroke-width="1.4"/><path d="M11 10h11M11 14h11M11 18h7" stroke="#9aa5b1" stroke-width="1.6"/><circle cx="22" cy="23" r="5.5" fill="#d9822b"/><path d="M19.6 23l1.8 1.8 3.2-3.6" fill="none" stroke="#fff" stroke-width="1.6"/></symbol>
+  <symbol id="i-conv" viewBox="0 0 32 32"><rect x="3" y="5" width="12" height="12" fill="#fff" stroke="#5f6b77"/><path d="M7 5v12M11 5v12M3 9h12M3 13h12" stroke="#9aa5b1"/><rect x="17" y="15" width="12" height="12" fill="#fff" stroke="#5f6b77"/><path d="M19 15v12M21 15v12M23 15v12M25 15v12M27 15v12M17 17h12M17 19h12M17 21h12M17 23h12M17 25h12" stroke="#cfd6de" stroke-width=".7"/><path d="M15 11c5 0 7 2 7 4" fill="none" stroke="#1f63b5" stroke-width="1.6"/><path d="M22 15l-2.5-2.5h5z" fill="#1f63b5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 32 32"><path d="M14 3h4l.8 3.4 2.7 1.1 3-1.8 2.8 2.8-1.8 3 1.1 2.7L30 14v4l-3.4.8-1.1 2.7 1.8 3-2.8 2.8-3-1.8-2.7 1.1L18 30h-4l-.8-3.4-2.7-1.1-3 1.8-2.8-2.8 1.8-3-1.1-2.7L2 18v-4l3.4-.8 1.1-2.7-1.8-3 2.8-2.8 3 1.8 2.7-1.1z" fill="#d9dee5" stroke="#6c7a89" stroke-width="1.2"/><circle cx="16" cy="16" r="4.5" fill="#fff" stroke="#6c7a89" stroke-width="1.2"/></symbol>
+  <symbol id="i-fold" viewBox="0 0 32 32"><path d="M3 8h10l3 3h13v15H3z" fill="#b986c9" stroke="#6d3f7c" stroke-width="1.4"/></symbol>
+  <symbol id="i-case" viewBox="0 0 32 32"><path d="M3 8h10l3 3h13v15H3z" fill="#f0c25c" stroke="#a87c1d" stroke-width="1.4"/></symbol>
+</svg>
+
+<div id="app">
+  <header class="appbar">
+    <svg class="logo"><use href="#logo"/></svg>
+    <div class="qa">
+      <button class="qbtn" data-act="newCase" title="New Case"><svg class="i"><use href="#i-cadd"/></svg></button>
+      <button class="qbtn" data-act="openProject" title="Open conditions (⌘O)"><svg class="i"><use href="#i-open"/></svg></button>
+      <button class="qbtn" data-act="saveProject" title="Save conditions (⌘S)"><svg class="i"><use href="#i-save"/></svg></button>
+      <button class="qbtn" data-act="run" title="Run (⌘↵)"><svg class="i"><use href="#i-run"/></svg><span class="rdot" hidden></span></button>
+    </div>
+    <span class="demo-badge" title="Demo version — still in development">DEMO · work in progress</span>
+    <div class="ttl" id="ttl">Untitled — Fluence Atlas (Demo)</div>
+  </header>
+
+  <nav class="rtabs" role="tablist">
+    <button class="rtab" role="tab" data-r="home" aria-selected="true">Home</button>
+    <button class="rtab" role="tab" data-r="results" aria-selected="false">Results</button>
+  </nav>
+  <div class="ribbon">
+    <div class="rpage" data-r="home">
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-act="newCase" title="New case with the default conditions"><svg class="I"><use href="#i-cadd"/></svg><span>New<br>Case</span></button>
+        <button class="bbtn" data-act="dupCase" title="Copy the active case"><svg class="I"><use href="#i-dup"/></svg><span>Duplicate</span></button>
+        <button class="bbtn" data-act="closeCase"><svg class="I"><use href="#i-close"/></svg><span>Close<br>Case</span></button>
+      </div><div class="rlabel">Case</div></div>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-node="beam"><svg class="I"><use href="#i-beam"/></svg><span>Beam</span></button>
+        <button class="bbtn" data-node="scan"><svg class="I"><use href="#i-scan"/></svg><span>Scan</span></button>
+        <button class="bbtn" data-node="thresh"><svg class="I"><use href="#i-thresh"/></svg><span>Threshold</span></button>
+      </div><div class="rlabel">Setup</div></div>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-act="run" title="Compute the active case (⌘↵)"><svg class="I"><use href="#i-run"/></svg><span>Run</span><span class="rdot" hidden title="Inputs changed — run again"></span></button>
+        <button class="bbtn" data-act="stop" id="stopBtn" disabled><svg class="I"><use href="#i-stop"/></svg><span>Stop</span></button>
+        <button class="bbtn" data-node="sweep" title="Overlap sweep, one axis at a time"><svg class="I"><use href="#i-sweep"/></svg><span>N-Sweep</span></button>
+      </div><div class="rlabel">Compute</div></div>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-act="saveProject" title="Save case conditions as JSON (⌘S)"><svg class="I"><use href="#i-save"/></svg><span>Save</span></button>
+        <button class="bbtn" data-act="openProject" title="Open case conditions JSON (⌘O)"><svg class="I"><use href="#i-open"/></svg><span>Open</span></button>
+      </div><div class="rlabel">Conditions</div></div>
+      <div class="rgroup"><div class="rbody">
+        <div class="scol"><button class="sbtn" data-pane="set" aria-pressed="true"><svg class="i"><use href="#i-pset"/></svg>Settings</button>
+        <button class="sbtn" data-pane="msg" aria-pressed="true"><svg class="i"><use href="#i-pmsg"/></svg>Messages</button>
+        <button class="sbtn" data-act="resetLayout"><svg class="i"><use href="#i-layout"/></svg>Reset Layout</button></div>
+      </div><div class="rlabel">Layout</div></div>
+    </div>
+
+    <div class="rpage" data-r="results" hidden>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-map="single" title="Single pulse fluence with inner/outer contours"><svg class="I"><use href="#i-beam"/></svg><span>Single</span></button>
+        <button class="bbtn" data-map="acc"><svg class="I"><use href="#i-acc"/></svg><span>Accumulated</span></button>
+        <button class="bbtn" data-map="smax" title="Largest single-pulse fluence at each point"><svg class="I"><use href="#i-smax"/></svg><span>Maximum</span></button>
+        <button class="bbtn" data-map="region" title="(k_in, k_out) region map"><svg class="I"><use href="#i-regime"/></svg><span>Region</span></button>
+        <button class="bbtn" data-map="ktot"><svg class="I"><use href="#i-count"/></svg><span>Shot<br>Count</span></button>
+      </div><div class="rlabel">Map</div></div>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-gtab="map"><svg class="I"><use href="#i-acc"/></svg><span>2D</span></button>
+        <button class="bbtn" data-gtab="3d"><svg class="I"><use href="#i-3d"/></svg><span>3D</span></button>
+        <button class="bbtn" data-gtab="profile"><svg class="I"><use href="#i-profile"/></svg><span>Profile</span></button>
+        <button class="bbtn" data-gtab="table"><svg class="I"><use href="#i-table"/></svg><span>Region<br>Table</span></button>
+        <button class="bbtn" data-gtab="sweep"><svg class="I"><use href="#i-sweep"/></svg><span>Sweep</span></button>
+      </div><div class="rlabel">View</div></div>
+      <div class="rgroup"><div class="rbody">
+        <button class="bbtn" data-act="exMap" title="Current map as a CSV matrix with conditions"><svg class="I"><use href="#i-csv"/></svg><span>Map<br>CSV</span></button>
+        <button class="bbtn" data-act="exTable" title="Region table, mean, CV and checks as CSV with conditions"><svg class="I"><use href="#i-csv"/></svg><span>Results<br>CSV</span></button>
+        <button class="bbtn" data-act="exPng" title="Current view as PNG"><svg class="I"><use href="#i-png"/></svg><span>PNG</span></button>
+        <button class="bbtn" data-act="copyImg" title="Copy current view to the clipboard"><svg class="I"><use href="#i-copy"/></svg><span>Copy<br>Image</span></button>
+      </div><div class="rlabel">Export</div></div>
+    </div>
+  </div>
+
+  <main class="work" id="work">
+    <section class="pane tree-pane">
+      <div class="phead"><div class="ptitle">Workspace</div></div>
+      <div class="pbody"><ul class="tree" id="tree"></ul></div>
+    </section>
+    <div class="split v" data-split="tw"></div>
+
+    <section class="pane" id="setPane">
+      <div class="phead"><div class="ptitle">Settings</div></div>
+      <div class="psub" id="setSub">Beam</div>
+      <div class="pbody" id="settings"></div>
+    </section>
+    <div class="split v" data-split="sw" id="setSplit"></div>
+
+    <section class="right">
+      <div class="pane">
+        <div class="wtabs gtabs" role="tablist"><div class="itabs" id="itabs"></div>
+          <div class="vtabs" id="vtabs">
+            <button class="wtab" data-gtab="map" aria-selected="true">2D Map</button>
+            <button class="wtab" data-gtab="3d">3D</button>
+            <button class="wtab" data-gtab="profile">Profile</button>
+            <button class="wtab" data-gtab="table">Region Table</button>
+            <button class="wtab" data-gtab="sweep">Sweep</button>
+          </div>
+        </div>
+        <div class="gtool" id="gtool">
+          <button class="qbtn" data-act="zin" data-g2="1" title="Zoom In"><svg class="i"><use href="#i-zin"/></svg></button>
+          <button class="qbtn" data-act="zout" data-g2="1" title="Zoom Out"><svg class="i"><use href="#i-zout"/></svg></button>
+          <button class="qbtn" data-act="fit" data-g2="1" title="Zoom Extents"><svg class="i"><use href="#i-fit"/></svg></button>
+          <span class="gsep"></span>
+          <button class="qbtn" data-tog="contour" data-g2="1" title="Inner/outer contours (single-pulse maps only)"><svg class="i"><use href="#i-contour"/></svg></button>
+          <button class="qbtn" data-tog="centers" data-g2="1" title="Pulse centres"><svg class="i"><use href="#i-centers"/></svg></button>
+          <button class="qbtn" data-tog="cell" data-g2="1" title="Unit-cell box"><svg class="i"><use href="#i-cellbox"/></svg></button>
+          <span class="gsep"></span>
+          <div class="rfield" id="mapSelWrap"><span id="mapSelLbl">Map</span> <select id="mapSel"></select></div>
+          <div class="rfield" id="cmapWrap">Colour <select id="cmapSel"><option value="viridis">Viridis</option><option value="inferno">Inferno</option><option value="magma">Magma</option><option value="turbo">Turbo</option></select></div>
+          <div class="rfield" id="scaleWrap">Scale <select id="scaleSel"><option value="auto">This case</option><option value="common">Common (all cases)</option><option value="manual">Manual</option></select></div>
+          <label class="rfield chk" id="cmpWrap" title="Overlay every solved case on the same coordinates"><input type="checkbox" id="cmpChk"> Compare cases</label>
+          <div class="rfield" id="tilesWrap">Tiles <input type="number" id="tilesX" min="1" max="40" step="1" style="width:54px" title="Display tiles in x"> × <input type="number" id="tilesY" min="1" max="40" step="1" style="width:54px" title="Display tiles in y"></div>
+          <span class="gsep"></span>
+          <button class="qbtn" data-act="exPng" title="Export PNG"><svg class="i"><use href="#i-png"/></svg></button>
+          <button class="qbtn" data-act="copyImg" title="Copy image"><svg class="i"><use href="#i-copy"/></svg></button>
+        </div>
+        <div class="gbody">
+          <div class="stale" id="stale" hidden></div>
+          <div class="stage" id="stage">
+            <canvas id="view"></canvas>
+            <div class="empty" id="empty"><div><b>No result yet</b>Set the beam and scan, then press Run.<br><button class="linkbtn" data-act="run">Run this case</button></div></div>
+            <div class="cbar" id="cbar" hidden><div class="ct" id="cbt"></div><div class="cb"><canvas id="cbarC" width="1" height="256"></canvas><div id="cbl"></div></div></div>
+            <div class="lgd" id="lgd" hidden></div>
+            <div class="tip" id="tip" hidden></div>
+          </div>
+          <div class="plot" id="plotWrap" hidden><canvas id="plot"></canvas><div class="tip" id="ptip" hidden></div></div>
+          <div id="p3d" hidden></div>
+          <div class="rtbl" id="tblWrap" hidden></div>
+        </div>
+      </div>
+      <div class="split h" data-split="bh" id="msgSplit"></div>
+      <div class="pane" id="msgPane">
+        <div class="wtabs" role="tablist">
+          <button class="wtab" data-mtab="msg" aria-selected="true">Messages</button>
+          <button class="wtab" data-mtab="prog" aria-selected="false">Progress</button>
+          <button class="wtab" data-mtab="tbl" aria-selected="false">Table</button>
+        </div>
+        <div class="mbody">
+          <div class="log" id="log"></div>
+          <div class="prog" id="prog" hidden></div>
+          <div id="dtWrap" hidden><table class="dtab" id="dtab"></table></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="msg" id="status">Ready</span>
+    <span id="cursorXY" class="cxy"></span>
+    <span id="engineInfo"></span>
+  </footer>
+</div>
+<input type="file" id="fileIn" accept=".json,.fatlas" hidden>
+<div id="modal"></div>
+<script>
+function engineFactory(){
+"use strict";
+// ===== Fluence Atlas engine (units: um, mJ/cm^2, mJ) =====
+const ENGINE_VERSION = "1.0.0";
+const SQPI = Math.sqrt(Math.PI);
+const UM2_TO_CM2 = 1e-8;
+const Q_COMP = 9;          // computational support: Q<=9  <=> F >= F0*exp(-18) (3w radial)
+
+// ---- erf / erfc (double precision) ----
+function erfc(x){
+  if (x < 0) return 2 - erfc(-x);
+  if (x < 3){ return 1 - erfSeries(x); }
+  // continued fraction erfc(x) = e^{-x^2}/sqrt(pi) / (x + (1/2)/(x + 1/(x + (3/2)/(x + ...)))), backward evaluation
+  let t = x;
+  for (let n = 80; n >= 1; n--) t = x + (n/2)/t;
+  return Math.exp(-x*x)/SQPI/t;
+}
+function erfSeries(x){
+  // erf(x) = 2/sqrt(pi) * sum (-1)^n x^(2n+1) / (n! (2n+1))
+  let sum = x, term = x, x2 = x*x;
+  for (let n = 1; n < 200; n++){
+    term *= -x2/n;
+    const t = term/(2*n+1);
+    sum += t;
+    if (Math.abs(t) < 1e-17*Math.abs(sum)) break;
+  }
+  return 2/SQPI*sum;
+}
+function erf(x){ return x < 0 ? -erf(-x) : (x < 3 ? erfSeries(x) : 1 - erfc(x)); }
+// difference erf(b)-erf(a) with cancellation control
+function erfDiff(a, b){
+  if (a >= 0 && b >= 0) return erfc(a) - erfc(b);
+  if (a <= 0 && b <= 0) return erfc(-b) - erfc(-a);
+  return erf(b) - erf(a);
+}
+
+// support radius in quadratic units: at least 3w (Q=9) and always beyond the count cutoff
+function qSupport(F0, th){ const lnC = Math.log(F0/Math.max(th.cut, 1e-300)); return Math.max(Q_COMP, th.qcomp||0, 1.1*lnC/2); }
+// ---- beam ----
+function beamQuad(beam, rotScanRad){
+  const th = (beam.thetaDeg||0)*Math.PI/180 - (rotScanRad||0);
+  const c = Math.cos(th), s = Math.sin(th);
+  const ix = 1/(beam.wx*beam.wx), iy = 1/(beam.wy*beam.wy);
+  const A = c*c*ix + s*s*iy, B = c*s*(ix-iy), C = s*s*ix + c*c*iy;
+  return {A, B, C, Ceff: C - B*B/A, F0: beam.F0};
+}
+function pulseEnergy(beam){ return Math.PI*beam.wx*beam.wy*beam.F0/2*UM2_TO_CM2; }
+
+// ---- scan geometry ----
+// scan = {mode:'single'|'line'|'raster', dir:'uni'|'serp', px, py, nx, ny, phase, passes, ox, oy, rotDeg, domain:'cell'|'full'}
+function geom(scan){
+  const g = {
+    mode: scan.mode, serp: scan.mode==='raster' && scan.dir==='serp',
+    px: scan.px, py: scan.mode==='raster' ? scan.py : 0,
+    nx: scan.mode==='single' ? 1 : Math.max(1, scan.nx|0),
+    ny: scan.mode==='raster' ? Math.max(1, scan.ny|0) : 1,
+    phase: scan.mode==='raster' ? (scan.phase||0) : 0,
+    P: Math.max(1, scan.passes|0), ox: scan.ox||0, oy: scan.oy||0,
+    periodic: scan.domain==='cell' && scan.mode!=='single',
+    rot: (scan.rotDeg||0)*Math.PI/180,
+  };
+  g.periodicY = g.periodic && g.mode==='raster';
+  return g;
+}
+
+// ---- 1D range sum of Gaussian samples: sum_{i=i1..i2} Aj*exp(-2A (xc - (x0+i*px))^2) ----
+function rangeSum(Aj, A, xc, x0, px, i1, i2){
+  if (i2 < i1) return 0;
+  const n = i2 - i1 + 1;
+  if (n <= 64){
+    let s = 0;
+    for (let i = i1; i <= i2; i++){ const d = xc - x0 - i*px; s += Math.exp(-2*A*d*d); }
+    return Aj*s;
+  }
+  // Euler-Maclaurin in continuous index t: f(t) = exp(-k (t-tc)^2), k = 2A px^2
+  const k = 2*A*px*px, tc = (xc - x0)/px, sk = Math.sqrt(k);
+  const integ = SQPI/(2*sk) * erfDiff(sk*(i1-tc), sk*(i2-tc));
+  const f = t => Math.exp(-k*(t-tc)*(t-tc));
+  const d1 = t => -2*k*(t-tc)*f(t);
+  const d3 = t => { const u = t-tc; return (-8*k*k*k*u*u*u + 12*k*k*u)*f(t); };
+  const s = integ + (f(i1)+f(i2))/2 + (d1(i2)-d1(i1))/12 - (d3(i2)-d3(i1))/720;
+  return Aj*s;
+}
+
+// thresholds: th = {inner, outer, cut} ; regime codes: 0 none, 1 sub, 2 out, 3 in
+// ---- point evaluation by Lattice Row-Analytic engine ----
+function makeEvaluator(beam, scan, th){
+  const q = beamQuad(beam, (scan.rotDeg||0)*Math.PI/180);
+  const g = geom(scan);
+  const F0 = beam.F0, A = q.A, BA = q.B/q.A, Ceff = q.Ceff;
+  const lnI = Math.log(F0/th.inner), lnO = Math.log(F0/th.outer), lnC = Math.log(F0/th.cut);
+  const QC = qSupport(F0, th);
+  const RyComp = Math.sqrt(QC/Ceff);
+  const out = {Facc:0, Fin:0, Fout:0, Fsub:0, Fbg:0, Ftot:0, kin:0, kout:0, ksub:0, smax:0, first:0, last:0, lines:0};
+  function lineX0(j, k){ return (g.phase && (j & 1) ? g.phase : 0) + k*g.ox; }
+  // index range of pulses with |xc - x0 - i px| <= r
+  function idxRange(xc, x0, r){
+    let a = Math.ceil((xc - r - x0)/g.px - 1e-12), b = Math.floor((xc + r - x0)/g.px + 1e-12);
+    if (!g.periodic){ if (a < 0) a = 0; if (b > g.nx-1) b = g.nx-1; }
+    return [a, b];
+  }
+  function evalPoint(x, y){
+    const o = out;
+    o.Fin=o.Fout=o.Fsub=o.Fbg=o.Ftot=0; o.kin=o.kout=o.ksub=0; o.smax=0; o.first=0; o.last=0; o.lines=0;
+    let firstKey = Infinity, lastKey = -Infinity;
+    for (let k = 0; k < g.P; k++){
+      const yk = y - k*g.oy;
+      let j1, j2;
+      if (g.mode !== 'raster'){ j1 = 0; j2 = 0; }
+      else {
+        j1 = Math.ceil((yk - RyComp)/g.py - 1e-12); j2 = Math.floor((yk + RyComp)/g.py + 1e-12);
+        if (!g.periodicY){ if (j1 < 0) j1 = 0; if (j2 > g.ny-1) j2 = g.ny-1; }
+      }
+      for (let j = j1; j <= j2; j++){
+        const dy = yk - j*g.py;
+        const qy = Ceff*dy*dy;
+        if (qy > QC) continue;
+        const Aj = F0*Math.exp(-2*qy);
+        const xc = x + BA*dy;   // effective x on this line (rotated ellipse)
+        const x0 = lineX0(j, k);
+        const rComp = Math.sqrt((QC - qy)/A);
+        const [ca, cb] = idxRange(xc, x0, rComp);
+        if (cb < ca) continue;
+        o.lines++;
+        // regime ranges (nested): in subset out subset cut subset comp
+        const lnAj = -2*qy;
+        const rr = (lnT) => { const v = lnT + lnAj; return v > 0 ? Math.sqrt(v/(2*A)) : -1; };
+        const rI = rr(lnI), rO = rr(lnO), rC = rr(lnC);
+        let ia=1, ib=0, oa=1, ob=0, sa=1, sb=0;
+        if (rI >= 0){ [ia, ib] = idxRange(xc, x0, rI); }
+        if (rO >= 0){ [oa, ob] = idxRange(xc, x0, rO); }
+        if (rC >= 0){ [sa, sb] = idxRange(xc, x0, rC); }
+        // counts
+        const nI = Math.max(0, ib-ia+1), nO = Math.max(0, ob-oa+1), nC = Math.max(0, sb-sa+1);
+        o.kin += nI; o.kout += nO - nI; o.ksub += nC - nO;
+        // sums by disjoint index segments
+        const S = (a, b) => rangeSum(Aj, A, xc, x0, g.px, a, b);
+        if (nI > 0) o.Fin += S(ia, ib);
+        if (nO > 0){ if (nI > 0){ o.Fout += S(oa, ia-1) + S(ib+1, ob); } else o.Fout += S(oa, ob); }
+        if (nC > 0){ if (nO > 0){ o.Fsub += S(sa, oa-1) + S(ob+1, sb); } else o.Fsub += S(sa, sb); }
+        if (nC > 0){ o.Fbg += S(ca, sa-1) + S(sb+1, cb); } else o.Fbg += S(ca, cb);
+        // single max: nearest pulse in comp range
+        let inear = Math.round((xc - x0)/g.px); if (inear < ca) inear = ca; if (inear > cb) inear = cb;
+        { const d = xc - x0 - inear*g.px; const f = Aj*Math.exp(-2*A*d*d); if (f > o.smax) o.smax = f; }
+        // first/last (time order: pass k, line j, index dir)
+        const ordO = th.orderBy === 'outer';
+        if (ordO ? nO > 0 : nC > 0){
+          const desc = g.serp && (j & 1);
+          const lineKey = (k*1e9 + j)*1;
+          const lo = ordO ? oa : sa, hi = ordO ? ob : sb;
+          const iF = desc ? hi : lo, iL = desc ? lo : hi;
+          if (lineKey < firstKey){ firstKey = lineKey; o.first = regimeOf(Aj, A, xc, x0, iF); }
+          if (lineKey > lastKey){ lastKey = lineKey; o.last = regimeOf(Aj, A, xc, x0, iL); }
+        }
+      }
+    }
+    o.Facc = o.Fin + o.Fout + o.Fsub + o.Fbg;
+    return o;
+  }
+  function regimeOf(Aj, A, xc, x0, i){
+    const d = xc - x0 - i*g.px; const f = Aj*Math.exp(-2*A*d*d);
+    return f >= th.inner ? 3 : f >= th.outer ? 2 : f >= th.cut ? 1 : 0;
+  }
+  // independent line total (for validation): whole comp range in one rangeSum
+  function totalPoint(x, y){
+    let t = 0;
+    for (let k = 0; k < g.P; k++){
+      const yk = y - k*g.oy;
+      let j1=0, j2=0;
+      if (g.mode === 'raster'){ j1 = Math.ceil((yk - RyComp)/g.py - 1e-12); j2 = Math.floor((yk + RyComp)/g.py + 1e-12);
+        if (!g.periodicY){ if (j1 < 0) j1 = 0; if (j2 > g.ny-1) j2 = g.ny-1; } }
+      for (let j = j1; j <= j2; j++){
+        const dy = yk - j*g.py, qy = Ceff*dy*dy; if (qy > QC) continue;
+        const Aj = F0*Math.exp(-2*qy), xc = x + BA*dy, x0 = lineX0(j,k);
+        const [ca, cb] = idxRange(xc, x0, Math.sqrt((QC-qy)/A));
+        t += rangeSum(Aj, A, xc, x0, g.px, ca, cb);
+      }
+    }
+    return t;
+  }
+  return {evalPoint, totalPoint, g, q, RyComp, QC};
+}
+
+// ---- Direct summation reference (explicit pulse list) ----
+function pulseList(scan, beam, center){
+  // returns pulses with time order, for full scan or periodic neighbourhood of 'center' {x,y,R}
+  const g = geom(scan); const list = [];
+  let t = 0;
+  for (let k = 0; k < g.P; k++){
+    let j1 = 0, j2 = g.ny-1;
+    if (g.periodicY){ j1 = Math.floor((center.y - k*g.oy - center.R)/g.py)-1; j2 = Math.ceil((center.y - k*g.oy + center.R)/g.py)+1; }
+    for (let j = j1; j <= j2; j++){
+      const x0 = (g.phase && (j & 1) ? g.phase : 0) + k*g.ox;
+      let i1 = 0, i2 = g.nx-1;
+      if (g.periodic){ const xs = center.x - x0; i1 = Math.floor((xs - center.R)/g.px)-1; i2 = Math.ceil((xs + center.R)/g.px)+1; }
+      const desc = g.serp && (j & 1);
+      const idx = []; for (let i = i1; i <= i2; i++) idx.push(i); if (desc) idx.reverse();
+      for (const i of idx){ list.push({x: x0 + i*g.px, y: j*g.py + k*g.oy, t: t++, k, j, i}); }
+    }
+  }
+  return list;
+}
+function directPoint(beam, scan, th, x, y, pulses){
+  const q = beamQuad(beam, (scan.rotDeg||0)*Math.PI/180);
+  const r = {Facc:0, Fin:0, Fout:0, Fsub:0, Fbg:0, kin:0, kout:0, ksub:0, smax:0, first:0, last:0, hist:[]};
+  let firstT = Infinity, lastT = -Infinity;
+  for (const p of pulses){
+    const dx = x - p.x, dy = y - p.y;
+    const Q = q.A*dx*dx + 2*q.B*dx*dy + q.C*dy*dy;
+    if (Q > qSupport(beam.F0, th)) continue;
+    const f = beam.F0*Math.exp(-2*Q);
+    r.Facc += f; if (f > r.smax) r.smax = f;
+    let reg = 0;
+    if (f >= th.inner){ r.Fin += f; r.kin++; reg = 3; }
+    else if (f >= th.outer){ r.Fout += f; r.kout++; reg = 2; }
+    else if (f >= th.cut){ r.Fsub += f; r.ksub++; reg = 1; }
+    else r.Fbg += f;
+    if (reg){ r.hist.push({t:p.t, f, reg, k:p.k, j:p.j, i:p.i});
+      if (reg >= (th.orderBy === 'outer' ? 2 : 1)){ if (p.t < firstT){ firstT = p.t; r.first = reg; } if (p.t > lastT){ lastT = p.t; r.last = reg; } } }
+  }
+  r.hist.sort((a,b)=>a.t-b.t);
+  return r;
+}
+
+// ---- domain & grid ----
+function domainBox(beam, scan, th){
+  const g = geom(scan);
+  const q = beamQuad(beam, g.rot);
+  // extent of a single pulse at cut level (axis-aligned bounding of ellipse Q <= ln(F0/cut)/2)
+  const Qc = Math.max(4, 1.17*Math.log(beam.F0/Math.max(th.cut, 1e-9))/2);
+  const ex = Math.sqrt(Qc/(q.A - q.B*q.B/q.C)) , ey = Math.sqrt(Qc/q.Ceff);
+  const exC = Math.sqrt(Q_COMP/(q.A - q.B*q.B/q.C)), eyC = Math.sqrt(Q_COMP/q.Ceff);
+  if (g.periodic){
+    const cellH = g.mode==='raster' ? g.py*((g.serp || g.phase) ? 2 : 1) : 0;
+    if (g.mode === 'raster') return {x0:0, x1:g.px, y0:0, y1:cellH, periodicX:true, periodicY:true, ex, ey, exC, eyC};
+    return {x0:0, x1:g.px, y0:-ey + Math.min(0, (g.P-1)*g.oy), y1:ey + Math.max(0, (g.P-1)*g.oy), periodicX:true, periodicY:false, ex, ey, exC, eyC};
+  }
+  const xs = [0, (g.nx-1)*g.px + g.phase], ys = [0, (g.ny-1)*g.py];
+  const offx = (g.P-1)*g.ox, offy = (g.P-1)*g.oy;
+  return {x0: Math.min(xs[0], xs[0]+offx) - ex, x1: Math.max(xs[1], xs[1]+offx) + ex,
+          y0: Math.min(ys[0], ys[0]+offy) - ey, y1: Math.max(ys[1], ys[1]+offy) + ey,
+          periodicX:false, periodicY:false, ex, ey, exC, eyC};
+}
+function autoDelta(beam, scan, box, resFactor){
+  const g = geom(scan); const f = resFactor || 1;
+  const W = box.x1-box.x0, H = box.y1-box.y0;
+  const wmin = Math.min(beam.wx, beam.wy);
+  const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+  let nx, ny;
+  if (g.periodic){
+    nx = clamp(Math.round(W/(wmin/40)), 96, 160);
+    ny = g.mode==='raster' ? clamp(Math.round(H/(wmin/40)), 96, 140*(H/Math.max(W,1e-9) > 1.5 ? 2 : 1)) : clamp(Math.round(H/(wmin/90)), 90, 360);
+  } else {
+    const lim = Math.min(wmin, g.mode==='single' ? wmin : g.px, g.mode==='raster' ? g.py : Infinity);
+    let d = lim/(g.mode==='single' ? 50 : 10); const maxPts = 250000;
+    if ((W/d)*(H/d) > maxPts) d = Math.sqrt(W*H/maxPts);
+    nx = Math.max(16, Math.round(W/d)); ny = Math.max(16, Math.round(H/d));
+  }
+  return {nx: Math.round(nx*f), ny: Math.round(ny*f)};
+}
+function makeGrid(box, n){
+  const W = box.x1-box.x0, H = box.y1-box.y0;
+  return {nx: n.nx, ny: n.ny, dx: W/n.nx, dy: H/n.ny, x0: box.x0, y0: box.y0};
+}
+function estimate(beam, scan, th, delta){
+  const g = geom(scan);
+  const box = domainBox(beam, scan, th);
+  const grid = makeGrid(box, autoDelta(beam, scan, box, delta||1));
+  const q = beamQuad(beam, g.rot);
+  const QC = qSupport(beam.F0, th);
+  const linesPer = g.mode==='raster' ? Math.max(1, 2*Math.sqrt(QC/q.Ceff)/g.py) : 1;
+  const pulsesPerLine = Math.max(1, 2*Math.sqrt(QC/q.A)/g.px);
+  const perLine = Math.min(pulsesPerLine, 4*64) ; // direct terms bounded by E-M switch
+  const pts = grid.nx*grid.ny;
+  const ops = pts*g.P*linesPer*(40 + Math.min(perLine, 128));
+  const pulsesTotal = g.periodic ? Infinity : g.nx*g.ny*g.P;
+  const contrib = g.P*linesPer*pulsesPerLine;   // pulses within 3w per point
+  const maxCount = Math.ceil(contrib) + 1;
+  const countBytes = maxCount < 65535 ? 2 : 4;
+  const bytes = pts*(8*6 + 8 + countBytes*3 + 2);
+  return {box, grid, pts, ops, pulsesTotal, contrib, linesPer, pulsesPerLine, maxCount, countBytes, bytes, engine:'Lattice Row-Analytic'};
+}
+
+// ---- full map computation ----
+function compute(params, progress){
+  const {beam, scan, th} = params;
+  const est = estimate(beam, scan, th, params.res||1);
+  const grid = est.grid, N = grid.nx*grid.ny;
+  const ev = makeEvaluator(beam, scan, th);
+  const F = new Float64Array(N), Fin = new Float64Array(N), Fout = new Float64Array(N), Fsub = new Float64Array(N), Fbg = new Float64Array(N), Smax = new Float64Array(N);
+  const CT = est.countBytes === 2 ? Uint16Array : Uint32Array;
+  const Kin = new CT(N), Kout = new CT(N), Ksub = new CT(N);
+  const First = new Uint8Array(N), Last = new Uint8Array(N);
+  let maxIdErr = 0;
+  for (let r = 0; r < grid.ny; r++){
+    const y = grid.y0 + (r+0.5)*grid.dy;
+    for (let c = 0; c < grid.nx; c++){
+      const x = grid.x0 + (c+0.5)*grid.dx;
+      const o = ev.evalPoint(x, y);
+      const p = r*grid.nx + c;
+      F[p] = o.Facc; Fin[p] = o.Fin; Fout[p] = o.Fout; Fsub[p] = o.Fsub; Fbg[p] = o.Fbg; Smax[p] = o.smax;
+      Kin[p] = o.kin; Kout[p] = o.kout; Ksub[p] = o.ksub; First[p] = o.first; Last[p] = o.last;
+    }
+    if (progress && (r % 8 === 0)) progress(r/grid.ny);
+  }
+  return {grid, est, F, Fin, Fout, Fsub, Fbg, Smax, Kin, Kout, Ksub, First, Last, box: est.box, engineVersion: ENGINE_VERSION};
+}
+
+// ---- validation checks for a computed result ----
+function validate(params, res){
+  const {beam, scan, th} = params; const g = geom(scan); const ev = makeEvaluator(beam, scan, th);
+  const checks = [];
+  const Ep = pulseEnergy(beam);
+  const N = res.grid.nx*res.grid.ny, dA = res.grid.dx*res.grid.dy;
+  let sum = 0, mx = 0; for (let i = 0; i < N; i++){ sum += res.F[i]; if (res.F[i] > mx) mx = res.F[i]; }
+  const mean = sum/N;
+  // 1. regime identity vs independent total (sample points)
+  { let worst = 0; const ns = Math.min(400, N);
+    for (let s = 0; s < ns; s++){ const p = Math.floor((s+0.5)*N/ns); const r = Math.floor(p/res.grid.nx), c = p % res.grid.nx;
+      const x = res.grid.x0 + (c+0.5)*res.grid.dx, y = res.grid.y0 + (r+0.5)*res.grid.dy;
+      const t = ev.totalPoint(x, y); const e = Math.abs(res.F[p]-t)/Math.max(t, 1e-12*beam.F0); if (e > worst) worst = e; }
+    checks.push({id:'regime', name:'Regime sum = independent total', value:worst, unit:'rel', tol:1e-9, status: worst < 1e-9 ? 'Pass' : worst < 1e-6 ? 'Warning' : 'Fail'}); }
+  // 1b. tail support: widening the Gaussian support must not change F_acc
+  { const ev2 = makeEvaluator(beam, scan, {...th, qcomp: ev.QC + 3.5}); let worst = 0; const ns = Math.min(200, N);
+    for (let s = 0; s < ns; s++){ const p = Math.floor((s+0.5)*N/ns); const r = Math.floor(p/res.grid.nx), c = p % res.grid.nx;
+      const x = res.grid.x0 + (c+0.5)*res.grid.dx, y = res.grid.y0 + (r+0.5)*res.grid.dy;
+      const a = ev.totalPoint(x, y), b = ev2.totalPoint(x, y); const e = Math.abs(a-b)/Math.max(mx, 1e-12*beam.F0); if (e > worst) worst = e; }
+    checks.push({id:'tail', name:'Gaussian tail support converged', value:worst, unit:'rel to max', tol:1e-6, status: worst < 1e-6 ? 'Pass' : worst < 1e-4 ? 'Warning' : 'Fail', detail:`support Q ≤ ${ev.QC.toFixed(2)} (≥ 3w, covers F_cut)`}); }
+  // 2. unit cell mean
+  if (g.periodic && g.mode === 'raster'){
+    const expct = g.P*beam.F0*Math.PI*beam.wx*beam.wy/2/(g.px*g.py);
+    const e = Math.abs(mean-expct)/expct;
+    checks.push({id:'cellmean', name:'Unit-cell mean = P·Ep/(px·py)', value:e, unit:'rel', tol:0.005, status: e<0.005?'Pass':e<0.02?'Warning':'Fail', detail:`${mean.toFixed(3)} vs ${expct.toFixed(3)} mJ/cm²`});
+  } else checks.push({id:'cellmean', name:'Unit-cell mean = P·Ep/(px·py)', status:'N/A', detail:'periodic raster only'});
+  // 3. 1D centreline
+  if (g.periodic && g.mode === 'line' && g.P === 1){
+    const q = ev.q; const w = 1/Math.sqrt(q.A);
+    if (g.px < w/3){
+      let s = 0; const n = 64; for (let i = 0; i < n; i++) s += ev.totalPoint((i+0.5)/n*g.px, 0);
+      const num = s/n, an = beam.F0*Math.sqrt(Math.PI/(2*q.A))/g.px; const e = Math.abs(num-an)/an;
+      checks.push({id:'centre', name:'Line centreline ≈ F0·√(π/2)·w/px', value:e, unit:'rel', tol:0.005, status:e<0.005?'Pass':e<0.02?'Warning':'Fail', detail:`${num.toFixed(2)} vs ${an.toFixed(2)} mJ/cm²`});
+    } else checks.push({id:'centre', name:'Line centreline ≈ F0·√(π/2)·w/px', status:'N/A', detail:'needs px ≪ w'});
+  } else checks.push({id:'centre', name:'Line centreline ≈ F0·√(π/2)·w/px', status:'N/A', detail:'periodic single-pass line only'});
+  // 4. energy conservation (full scan)
+  if (!g.periodic){
+    const Etot = sum*dA*UM2_TO_CM2, M = g.nx*g.ny*g.P, expct = M*Ep;
+    const e = Math.abs(Etot-expct)/expct;
+    // domain margin covers ~cut extent; truncated tail beyond is expected when cut is high
+    checks.push({id:'energy', name:'Energy ΣF·ΔA = Ep (single shot)', value:e, unit:'rel', tol:0.005, status:e<0.005?'Pass':e<0.02?'Warning':'Fail', detail:`${Etot.toExponential(4)} vs ${expct.toExponential(4)} mJ`});
+  } else checks.push({id:'energy', name:'Energy ΣF·ΔA = Ep (single shot)', status:'N/A', detail:'full scan only'});
+  // 5. periodic boundary
+  if (g.periodic){
+    let worst = 0; const b = res.box;
+    for (let s = 0; s < 24; s++){ const y = b.y0 + (s+0.5)/24*(b.y1-b.y0); const e = Math.abs(ev.totalPoint(b.x0,y)-ev.totalPoint(b.x1,y)); if (e>worst) worst=e; }
+    if (b.periodicY) for (let s = 0; s < 24; s++){ const x = b.x0 + (s+0.5)/24*(b.x1-b.x0); const e = Math.abs(ev.totalPoint(x,b.y0)-ev.totalPoint(x,b.y1)); if (e>worst) worst=e; }
+    const rel = worst/Math.max(mx,1e-12);
+    checks.push({id:'period', name:'Periodic boundary match', value:rel, unit:'rel to max', tol:0.001, status: rel<0.001?'Pass':rel<0.01?'Warning':'Fail'});
+  } else checks.push({id:'period', name:'Periodic boundary match', status:'N/A', detail:'unit cell only'});
+  return checks;
+}
+
+// ---- threshold fits (circular) ----
+function fitWidths(mode, widths, F0, D){
+  // widths: [{T, W}] (W = full width at threshold T, um)
+  const ok = widths.filter(w => w.T > 0 && w.W > 0);
+  if (mode === 'fixedPeak'){
+    const a = ok.map(w => Math.log(F0/w.T) > 0 ? Math.sqrt(Math.log(F0/w.T)/2) : NaN);
+    if (a.some(v=>!isFinite(v))) return {error:'Every threshold must be below F0.'};
+    let num=0, den=0; ok.forEach((w,i)=>{ num += w.W*a[i]; den += a[i]*a[i]; });
+    const Dfit = num/den;
+    return {F0, D:Dfit, per: ok.map((w,i)=>({T:w.T, W:w.W, D:w.W/a[i], Wfit: Dfit*a[i]})), note: ok.length<2?'Single width: no residual check.':''};
+  }
+  if (mode === 'fixedD'){
+    const l = ok.map(w => 2*w.W*w.W/(D*D) + Math.log(w.T));
+    const lnF = l.reduce((s,v)=>s+v,0)/l.length; const F = Math.exp(lnF);
+    return {F0:F, D, per: ok.map((w,i)=>({T:w.T, W:w.W, F0:Math.exp(l[i]), Wfit: D*Math.sqrt(Math.max(0,Math.log(F/w.T))/2)}))};
+  }
+  if (mode === 'free'){
+    if (ok.length < 2) return {error:'Free Fit needs at least two widths.'};
+    // W^2 = b*lnF0 - b*lnT ; regress W^2 on lnT
+    const xs = ok.map(w=>Math.log(w.T)), ys = ok.map(w=>w.W*w.W);
+    const n = xs.length, mx = xs.reduce((a,b)=>a+b)/n, my = ys.reduce((a,b)=>a+b)/n;
+    let sxy=0, sxx=0; for (let i=0;i<n;i++){ sxy += (xs[i]-mx)*(ys[i]-my); sxx += (xs[i]-mx)**2; }
+    if (sxx === 0) return {error:'Thresholds must differ.'};
+    const slope = sxy/sxx, b = -slope;
+    if (!(b > 0)) return {error:'Widths must shrink as the threshold rises.'};
+    const lnF = my/b + mx; const F = Math.exp(lnF), Dfit = Math.sqrt(2*b);
+    return {F0:F, D:Dfit, per: ok.map(w=>({T:w.T, W:w.W, Wfit: Dfit*Math.sqrt(Math.max(0,Math.log(F/w.T))/2)})),
+      note: n===2 ? 'Exactly determined — no independent validation.' : ''};
+  }
+  return {error:'Unknown fit mode'};
+}
+function thresholdWidth(F0, D, T){ return F0 > T ? D*Math.sqrt(Math.log(F0/T)/2) : 0; }
+
+// ---- region labeling & statistics ----
+function classify(res, opts){
+  // opts.group: 'pair' | 'kin' | 'last' | 'kinlast' ; opts.split: bool ; opts.conn: 4|8 ; box periodic flags
+  const N = res.grid.nx*res.grid.ny; const cls = new Int32Array(N); const keys = new Map(); const meta = [];
+  for (let p = 0; p < N; p++){
+    const ktot = res.Kin[p] + res.Kout[p] + res.Ksub[p];
+    let key, label, sort;
+    if (ktot === 0 && !opts.mergeNone){ key = 'none'; label = 'Unexposed'; sort = [-1,-1,-1]; }
+    else if (opts.mergeNone){ key = res.Kin[p]+','+res.Kout[p]; label = `(${res.Kin[p]}, ${res.Kout[p]})`; sort=[res.Kin[p],res.Kout[p],0]; }
+    else if (opts.group === 'kin'){ key = 'i'+res.Kin[p]; label = `k_in=${res.Kin[p]}`; sort=[res.Kin[p],0,0]; }
+    else if (opts.group === 'last'){ key = 'L'+res.Last[p]; label = `last=${REG[res.Last[p]]}`; sort=[res.Last[p],0,0]; }
+    else if (opts.group === 'kinlast'){ key = 'i'+res.Kin[p]+'L'+res.Last[p]; label = `k_in=${res.Kin[p]}, last=${REG[res.Last[p]]}`; sort=[res.Kin[p],res.Last[p],0]; }
+    else { key = res.Kin[p]+','+res.Kout[p]; label = `(${res.Kin[p]}, ${res.Kout[p]})` + (res.Kin[p]+res.Kout[p]===0 ? ' sub only' : ''); sort=[res.Kin[p],res.Kout[p],0]; }
+    let id = keys.get(key); if (id === undefined){ id = meta.length; keys.set(key, id); meta.push({key, label, sort, kin: res.Kin[p], kout: res.Kout[p], last: res.Last[p]}); }
+    cls[p] = id;
+  }
+  let lab = cls, regions = meta.map((m,i)=>({...m, cls:i, comp:0}));
+  if (opts.split){
+    const nx = res.grid.nx, ny = res.grid.ny; const par = new Int32Array(N); for (let i=0;i<N;i++) par[i]=i;
+    const find = a => { while (par[a]!==a){ par[a]=par[par[a]]; a=par[a]; } return a; };
+    const uni = (a,b) => { a=find(a); b=find(b); if (a!==b) par[b]=a; };
+    const px = res.box.periodicX, py = res.box.periodicY;
+    const nb = opts.conn===8 ? [[1,0],[0,1],[1,1],[-1,1]] : [[1,0],[0,1]];
+    for (let r=0;r<ny;r++) for (let c=0;c<nx;c++){
+      const p = r*nx+c;
+      for (const [dc,dr] of nb){
+        let c2=c+dc, r2=r+dr;
+        if (c2<0||c2>=nx){ if (!px) continue; c2=(c2+nx)%nx; }
+        if (r2>=ny){ if (!py) continue; r2-=ny; }
+        const q = r2*nx+c2; if (cls[q]===cls[p]) uni(p,q);
+      }
+    }
+    const rootId = new Map(); lab = new Int32Array(N); regions = [];
+    const compCount = new Map();
+    for (let p=0;p<N;p++){ const rt = find(p); let id = rootId.get(rt);
+      if (id===undefined){ id = regions.length; rootId.set(rt,id); const m = meta[cls[p]]; const n = (compCount.get(cls[p])||0)+1; compCount.set(cls[p], n); regions.push({...m, cls:cls[p], comp:n}); }
+      lab[p]=id; }
+    regions.forEach(r=>{ if ((compCount.get(r.cls)||1) > 1) r.label = r.label + ` #${r.comp}`; });
+  }
+  // stats
+  const dA = res.grid.dx*res.grid.dy; const R = regions.length;
+  const area = new Float64Array(R), s1 = new Float64Array(R), s2 = new Float64Array(R), mn = new Float64Array(R).fill(Infinity), mxx = new Float64Array(R).fill(-Infinity);
+  for (let p=0;p<N;p++){ const id = lab[p], f = res.F[p]; area[id]+=dA; s1[id]+=f; s2[id]+=f*f; if (f<mn[id]) mn[id]=f; if (f>mxx[id]) mxx[id]=f; }
+  const totA = res.grid.nx*res.grid.ny*dA; let totE = 0; for (let id=0;id<R;id++) totE += s1[id]*dA;
+  regions.forEach((r,id)=>{ const n = area[id]/dA; r.area = area[id]; r.areaPct = 100*area[id]/totA; r.mean = s1[id]/n; r.std = Math.sqrt(Math.max(0, s2[id]/n - r.mean*r.mean)); r.min = mn[id]; r.max = mxx[id]; r.energy = s1[id]*dA*UM2_TO_CM2; r.energyPct = 100*s1[id]*dA/Math.max(totE,1e-300); r.id = id; });
+  return {lab, regions};
+}
+const REG = ['none','sub','out','in'];
+function uniformity(F, mask){
+  let n=0, s=0, s2=0, mn=Infinity, mx=-Infinity;
+  for (let i=0;i<F.length;i++){ if (mask && !mask[i]) continue; const f=F[i]; n++; s+=f; s2+=f*f; if (f<mn) mn=f; if (f>mx) mx=f; }
+  if (!n) return null;
+  const mean = s/n, std = Math.sqrt(Math.max(0, s2/n-mean*mean));
+  return {n, mean, std, min:mn, max:mx, CV: mean>0?100*std/mean:NaN, PV: mean>0?100*(mx-mn)/mean:NaN, U: (mx+mn)>0?100*(1-(mx-mn)/(mx+mn)):NaN};
+}
+
+return {ENGINE_VERSION, erf, erfc, beamQuad, pulseEnergy, geom, makeEvaluator, pulseList, directPoint, domainBox, autoDelta, makeGrid, estimate, compute, validate, fitWidths, thresholdWidth, classify, uniformity, REG, UM2_TO_CM2, Q_COMP};
+}
+
+
+</script>
+<script>
+{
+const APP_VERSION = '1.1.1-demo';
+const E = engineFactory();
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const fin = v => typeof v === 'number' && isFinite(v);
+function fmt(v, d){
+  if (v === undefined || v === null || !isFinite(v)) return '–';
+  if (d !== undefined) return v.toFixed(d);
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  if (a >= 1e5 || a < 1e-3) return v.toExponential(3);
+  if (a >= 1000) return v.toFixed(0);
+  if (a >= 100) return v.toFixed(1);
+  if (a >= 10) return v.toFixed(2);
+  return v.toFixed(3);
+}
+
+// ---------- colour maps ----------
+const CM = {
+  viridis: [[0.2777273272234177,0.005407344544966578,0.3340998053353061],[0.1050930431085774,1.404613529898575,1.384590162594685],[-0.3308618287255563,0.214847559468213,0.09509516302823659],[-4.634230498983486,-5.799100973351585,-19.33244095627987],[6.228269936347081,14.17993336680509,56.69055260068105],[4.776384997670288,-13.74514537774601,-65.35303263337234],[-5.435455855934631,4.645852612178535,26.3124352495832]],
+  inferno: [[0.0002189403691192265,0.001651004631001012,-0.01948089843709184],[0.1065134194856116,0.5639564367884091,3.932712388889277],[11.60249308247187,-3.972853965665698,-15.9423941062914],[-41.70399613139459,17.43639888205313,44.35414519872813],[77.162935699427,-33.40235894210092,-81.80730925738993],[-71.31942824499214,32.62606426397723,73.20951985803202],[25.13112622477341,-12.24266895238567,-23.07032500287172]],
+  magma: [[-0.002136485053939582,-0.000749655052795221,-0.005386127855323933],[0.2516605407371642,0.6775232436837668,2.494026599312351],[8.353717279216625,-3.577719514958484,0.3144679030132573],[-27.66873308576866,14.26473078096533,-13.64921318813922],[52.17613981234068,-27.94360607168351,12.94416944238394],[-50.76852536473588,29.04658282127291,4.23415299384598],[18.65570506591883,-11.48977351997711,-5.601961508734096]],
+};
+function cmapRGB(name, t){
+  t = clamp(t, 0, 1);
+  if (name === 'turbo'){
+    const r = 0.13572138 + t*(4.61539260 + t*(-42.66032258 + t*(132.13108234 + t*(-152.94239396 + t*59.28637943))));
+    const g = 0.09140261 + t*(2.19418839 + t*(4.84296658 + t*(-14.18503333 + t*(4.27729857 + t*2.82956604))));
+    const b = 0.10667330 + t*(12.64194608 + t*(-60.58204836 + t*(110.36276771 + t*(-89.90310912 + t*27.34824973))));
+    return [clamp(r,0,1)*255, clamp(g,0,1)*255, clamp(b,0,1)*255];
+  }
+  const c = CM[name] || CM.viridis; const out = [0,0,0];
+  for (let k = 0; k < 3; k++){ let v = c[6][k]; for (let i = 5; i >= 0; i--) v = v*t + c[i][k]; out[k] = clamp(v,0,1)*255; }
+  return out;
+}
+const lutCache = {};
+function lut(name){ if (lutCache[name]) return lutCache[name]; const L = new Uint8ClampedArray(256*3); for (let i=0;i<256;i++){ const c = cmapRGB(name, i/255); L[i*3]=c[0]; L[i*3+1]=c[1]; L[i*3+2]=c[2]; } return lutCache[name] = L; }
+const CAT = ['#2a78d6','#e0601f','#1a9f70','#c98500','#d55181','#2f7d2f','#6a5acd','#c83c3b','#0f8fa8','#8c564b','#7f7f7f','#bcbd22','#17becf','#9467bd','#ff7f0e','#1f77b4'];
+function catColor(i){ if (i < CAT.length) return CAT[i]; const h = (i*137.508)%360; return `hsl(${h.toFixed(0)},62%,52%)`; }
+function hexRGB(c){ const cv = document.createElement('canvas').getContext('2d'); cv.fillStyle = c; const s = cv.fillStyle; if (s[0]==='#') return [parseInt(s.slice(1,3),16), parseInt(s.slice(3,5),16), parseInt(s.slice(5,7),16)]; const m = s.match(/\d+/g); return m ? m.slice(0,3).map(Number) : [0,0,0]; }
+const rgbStr = c => `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+
+// ---------- state ----------
+function defCase(n){
+  return {
+    id: Math.random().toString(36).slice(2, 9), name: `Case ${n}`,
+    beam: {mode:'direct', F0:360, Dx:160, Dy:160, ellip:false, eIn:'Pf', P:0.9048, f:25, Ep:0.03619, fitF0:360, widths:[{T:290, W:60},{T:140, W:110}], fitPick:1},
+    scan: {mode:'line', xIn:'p', px:16, Nx:10, v:400, f:25, yIn:'p', py:16, Ny:10, dref:'e2', drefVal:160, lineYh:0},
+    res: 1,
+    th: {inner:290, outer:140, cut:1},
+    view: {map:'acc', map3:'acc', prof:'x', cmap:'viridis', scale:'auto', vmin:0, vmax:3000, tilesX:0, tilesY:0, contour:true, centers:true, cell:true, cmp:false},
+    res_: null, checks: null, resKey: null, cls: null, conv: null,
+  };
+}
+function newProject(){ return {name:'Untitled', cases:[defCase(1)], active:0, sweep:{axis:'x', from:2, to:12, steps:11, res:0.7}, sweepRes:null}; }
+let P = newProject(); let caseNo = 1;
+const ui = {node:'beam', gtab:'map', selRegion:-1, view:null, caseOpen:{}};
+const C = () => P.cases[P.active];
+
+// ---------- resolve inputs ----------
+function fitRows(b){ return b.widths.map(w => { const T = +w.T, W = +w.W; const ok = T > 0 && W > 0 && b.fitF0 > T; return {T, W, D: ok ? W/Math.sqrt(Math.log(b.fitF0/T)/2) : NaN}; }); }
+function resolveBeam(c){
+  const b = c.beam; const r = {err:null};
+  if (b.mode === 'fit'){
+    const rows = fitRows(b); r.rows = rows; const pick = rows[clamp(b.fitPick|0, 0, rows.length-1)];
+    r.F0 = b.fitF0; const D = pick ? pick.D : NaN; r.wx = r.wy = D/2;
+    if (!rows.length) r.err = 'Add at least one threshold width.';
+    else if (!fin(D)) r.err = 'The selected width needs 0 < F_th < F0 and W > 0.';
+  } else {
+    r.wx = b.Dx/2; r.wy = (b.ellip ? b.Dy : b.Dx)/2;
+    if (b.mode === 'energy'){ r.EpIn = b.eIn === 'Pf' ? b.P/b.f : b.Ep; r.F0 = 2*r.EpIn/(Math.PI*r.wx*r.wy*E.UM2_TO_CM2); }
+    else r.F0 = b.F0;
+  }
+  r.thetaDeg = 0;
+  r.Ep = E.pulseEnergy({F0:r.F0, wx:r.wx, wy:r.wy});
+  return r;
+}
+function drefOf(c, b, axis){
+  const D = 2*(axis === 'x' ? b.wx : b.wy);
+  if (c.scan.dref === 'outer') return E.thresholdWidth(b.F0, D, c.th.outer);
+  if (c.scan.dref === 'custom') return +c.scan.drefVal;
+  return D;
+}
+function autoLineYh(b, th){ const Qo = b.F0 > th.outer ? Math.log(b.F0/th.outer)/2 : 0.5; return Math.max(1.35*Math.sqrt(Qo)*b.wy, 0.75*b.wy); }
+function resolveScan(c, b){
+  const s = c.scan, mode = s.mode;
+  const Dx = drefOf(c, b, 'x'), Dy = drefOf(c, b, 'y');
+  const px = s.xIn === 'N' ? Dx/s.Nx : s.xIn === 'vf' ? s.v/s.f : +s.px;
+  const py = s.yIn === 'N' ? Dy/s.Ny : +s.py;
+  const lineYh = +s.lineYh > 0 ? +s.lineYh : autoLineYh(b, c.th);
+  const d = {Dx, Dy, px, py, lineYh, lineAuto: !(+s.lineYh > 0)};
+  d.Nx = Dx/px; d.Ny = mode === 'raster' ? Dy/py : NaN;
+  d.Ox = 100*(1 - px/Dx); d.Oy = mode === 'raster' ? 100*(1 - py/Dy) : NaN;
+  d.v = px*s.f;
+  d.scan = {mode, dir:'uni', px: mode === 'single' ? 1 : px, py: mode === 'raster' ? py : 0, nx:1, ny:1, phase:0, passes:1, ox:0, oy:0, rotDeg:0,
+    domain: mode === 'single' ? 'full' : 'cell', lineYh: mode === 'line' ? lineYh : 0};
+  return d;
+}
+function snapOf(c){
+  const b = resolveBeam(c), s = resolveScan(c, b);
+  return {name:c.name, beamMode:c.beam.mode, F0:b.F0, wx:b.wx, wy:b.wy, Ep:b.Ep, mode:s.scan.mode, px:s.px, py:s.py, Dx:s.Dx, Dy:s.Dy, Nx:s.Nx, Ny:s.Ny, dref:c.scan.dref,
+    lineYh:s.lineYh, lineAuto:s.lineAuto, th:{...c.th}, res:+c.res||1, time:new Date().toString()};
+}
+function physParams(c){
+  const b = resolveBeam(c), s = resolveScan(c, b);
+  return {beam:{F0:b.F0, wx:b.wx, wy:b.wy, thetaDeg:0}, scan:s.scan, th:{inner:+c.th.inner, outer:+c.th.outer, cut:+c.th.cut}, res:+c.res||1};
+}
+function checkInputs(c){
+  const err = [], warn = [];
+  const b = resolveBeam(c);
+  if (b.err) err.push('Beam: ' + b.err);
+  if (c.beam.mode === 'energy'){
+    if (c.beam.eIn === 'Pf'){
+      if (!(fin(c.beam.P) && c.beam.P > 0)) err.push('Average power P must be a positive number.');
+      if (!(fin(c.beam.f) && c.beam.f > 0)) err.push('Repetition rate f (beam) must be a positive number.');
+    } else if (!(fin(c.beam.Ep) && c.beam.Ep > 0)) err.push('Pulse energy Ep must be a positive number.');
+  }
+  if (!(fin(b.F0) && b.F0 > 0)) err.push('Peak fluence F0 must be a positive number.');
+  if (!(fin(b.wx) && b.wx > 0 && fin(b.wy) && b.wy > 0)) err.push('Beam diameter must be positive.');
+  const ti = +c.th.inner, to = +c.th.outer, tc = +c.th.cut;
+  if (![ti,to,tc].every(fin)) err.push('Every threshold must be a finite number.');
+  else if (!(0 < tc && tc < to && to < ti)) err.push('Thresholds must satisfy 0 < cutoff < outer < inner.');
+  else if (fin(b.F0)){
+    if (ti > b.F0) warn.push(`Inner threshold ${ti} is above F0 ${fmt(b.F0)} — k_in will be 0 everywhere.`);
+    if (to > b.F0) warn.push(`Outer threshold ${to} is above F0 — k_out will be 0 everywhere.`);
+  }
+  const s = resolveScan(c, b), sc = s.scan;
+  if (sc.mode !== 'single'){
+    const cs = c.scan;
+    if (!(fin(cs.f) && cs.f > 0)) err.push('Repetition rate f (scan) must be a positive number.');
+    if (cs.xIn === 'vf' && !(fin(cs.v) && cs.v > 0)) err.push('Scan speed v must be a positive number.');
+    if (cs.xIn === 'N' && !(fin(cs.Nx) && cs.Nx > 0)) err.push('Overlap Nx must be a positive number.');
+    if (cs.dref === 'custom' && !(fin(+cs.drefVal) && cs.drefVal > 0)) err.push('Custom D_ref must be a positive number.');
+    if (!(fin(s.Dx) && s.Dx > 0)) err.push('D_ref x must be positive (the outer threshold must be below F0 when D_ref = outer width).');
+    if (!(fin(sc.px) && sc.px > 0)) err.push('Pulse pitch px must be a positive number.');
+    if (sc.mode === 'raster'){
+      if (cs.yIn === 'N' && !(fin(cs.Ny) && cs.Ny > 0)) err.push('Overlap Ny must be a positive number.');
+      if (!(fin(s.Dy) && s.Dy > 0)) err.push('D_ref y must be positive.');
+      if (!(fin(sc.py) && sc.py > 0)) err.push('Hatch spacing py must be a positive number.');
+    }
+    if (sc.mode === 'line' && !(s.lineYh > 0)) err.push('Line y range must be positive.');
+  }
+  let est = null;
+  if (!err.length){
+    const pp = physParams(c);
+    est = E.estimate(pp.beam, sc, pp.th, pp.res);
+    if (est.pts > 1.2e6) err.push(`Grid has ${est.pts.toLocaleString()} points — lower the resolution.`);
+    if (est.ops > 6e10) err.push(`Estimated work (~${fmt(est.ops/1.2e8,0)} s) is too large for the browser — lower the resolution or the overlap.`);
+    else if (est.ops > 6e9) warn.push(`Long run expected (~${fmt(est.ops/1.2e8,0)} s).`);
+  }
+  return {err, warn, est, beam:b, scan:s};
+}
+const isStale = c => !!c.res_ && c.resKey !== JSON.stringify(physParams(c));
+
+// ---------- messages ----------
+const now = () => new Date().toTimeString().slice(0,8);
+function log(msg, cls){ const el = $('#log'); const div = document.createElement('div'); div.innerHTML = `<span class="t">${now()}</span>`; const sp = document.createElement('span'); sp.textContent = msg; if (cls) sp.className = cls; div.appendChild(sp); el.appendChild(div); el.parentElement.scrollTop = 1e9; }
+function status(msg, busy){ const s = $('#status'); s.textContent = msg; s.className = 'msg' + (busy ? ' busy' : ''); }
+function showMTab(t){ $$('[data-mtab]').forEach(b => b.setAttribute('aria-selected', b.dataset.mtab === t)); $('#log').hidden = t !== 'msg'; $('#prog').hidden = t !== 'prog'; $('#dtWrap').hidden = t !== 'tbl'; }
+function setProg(id, label, frac){
+  let row = document.getElementById('pr_'+id);
+  if (!row){ row = document.createElement('div'); row.className = 'pr'; row.id = 'pr_'+id; row.innerHTML = `<span></span><div class="bar"><i></i></div><span></span>`; $('#prog').prepend(row); }
+  const f = clamp(frac,0,1); row.children[0].textContent = label; row.children[1].firstChild.style.width = (100*f).toFixed(1)+'%'; row.children[2].textContent = (100*f).toFixed(0)+'%';
+}
+
+// ---------- worker ----------
+let worker = null, workerOK = false, jobSeq = 0; const jobs = {};
+function sweepPoint(E, pp){
+  const r = E.compute(pp.params); const cl = E.classify(r, {group:'pair', mergeNone:true}); const u = E.uniformity(r.F);
+  return {val:pp.val, px:pp.params.scan.px, py:pp.params.scan.py, mean:u.mean, CV:u.CV, classes: cl.regions.map(g => ({label:g.label, key:g.key, sort:g.sort, areaPct:g.areaPct, mean:g.mean}))};
+}
+function makeWorker(){
+  try {
+    const src = `const E=(${engineFactory.toString()})(); const sweepPoint = ${sweepPoint.toString()};
+onmessage = e => { const m = e.data; try {
+  if (m.cmd === 'run'){
+    const r = E.compute(m.params, p => postMessage({type:'prog', id:m.id, p}));
+    const checks = m.noChecks ? null : E.validate(m.params, r);
+    postMessage({type:'done', id:m.id, res:r, checks}, [r.F,r.Fin,r.Fout,r.Fsub,r.Fbg,r.Smax,r.Kin,r.Kout,r.Ksub,r.First,r.Last].map(a=>a.buffer));
+  } else if (m.cmd === 'sweep'){
+    const out = []; m.list.forEach((pp, i) => { out.push(sweepPoint(E, pp)); postMessage({type:'prog', id:m.id, p:(i+1)/m.list.length}); });
+    postMessage({type:'done', id:m.id, res:out});
+  }
+} catch(err){ postMessage({type:'err', id:m.id, msg: String(err && err.message || err)}); } };`;
+    worker = new Worker(URL.createObjectURL(new Blob([src], {type:'text/javascript'})));
+    worker.onmessage = e => { const m = e.data, j = jobs[m.id]; if (!j) return;
+      if (m.type === 'prog') j.prog(m.p); else { delete jobs[m.id]; if (m.type === 'done') j.ok({res:m.res, checks:m.checks}); else j.fail(m.msg); } };
+    worker.onerror = e => { log('Worker error: ' + (e.message||'unknown') + ' — using the main thread.', 'w'); workerOK = false; };
+    workerOK = true;
+  } catch(e){ workerOK = false; worker = null; }
+}
+function runJob(msg, prog){
+  return new Promise((ok, fail) => {
+    const id = ++jobSeq;
+    if (workerOK && worker){ jobs[id] = {ok, fail, prog: prog||(()=>{})}; worker.postMessage({...msg, id}); }
+    else setTimeout(() => { try {
+      if (msg.cmd === 'run'){ const r = E.compute(msg.params, prog); ok({res:r, checks: msg.noChecks ? null : E.validate(msg.params, r)}); }
+      else ok({res: msg.list.map(pp => sweepPoint(E, pp))});
+    } catch(e){ fail(e.message); } }, 20);
+  });
+}
+let running = false;
+const BUSY_ACTS = ['run','runSweep','checkConv'];
+function setRunning(v){ running = v; $('#stopBtn').disabled = !v; $$(BUSY_ACTS.map(a=>`[data-act="${a}"]`).join(',')).forEach(b => b.disabled = v); }
+function stopAll(){
+  if (worker){ worker.terminate(); makeWorker(); }
+  Object.keys(jobs).forEach(k => { jobs[k].fail('Stopped'); delete jobs[k]; });
+  if (running){ setRunning(false); status('Stopped'); log('Computation stopped.', 'w'); }
+}
+
+// ---------- run ----------
+const CONV_TOL = {mean:0.005, peak:0.01, area:0.5};
+function regionStats(c){
+  if (!c.res_) return null;
+  if (!c.cls){
+    const cl = E.classify(c.res_, {group:'pair', mergeNone:true});
+    cl.order = cl.regions.map((r,i)=>i).sort((a,b)=>{ const A = cl.regions[a].sort, B = cl.regions[b].sort; return (B[0]-A[0]) || (B[1]-A[1]); });
+    cl.colorOf = []; cl.order.forEach((id, i) => { const r = cl.regions[id]; cl.colorOf[id] = (r.kin === 0 && r.kout === 0) ? '#dfe4ea' : catColor(i); });
+    cl.sumPct = cl.regions.reduce((s,g)=>s+g.areaPct, 0);
+    cl.u = E.uniformity(c.res_.F);
+    c.cls = cl;
+  }
+  return c.cls;
+}
+async function runCase(){
+  const c = C(); if (running){ status('Busy — wait for the current job or press Stop.'); return; }
+  const chk = checkInputs(c);
+  chk.warn.forEach(w => log(w, 'w'));
+  if (chk.err.length){ chk.err.forEach(e => log(e, 'e')); status('Cannot run: ' + chk.err[0]); showMTab('msg'); return; }
+  const params = physParams(c), key = JSON.stringify(params);
+  setRunning(true); const t0 = performance.now(); const lbl = `${c.name}`;
+  status(`Computing ${c.name} — ${chk.est.grid.nx} × ${chk.est.grid.ny} grid…`, true);
+  log(`Run ${c.name}: ${params.scan.mode}, grid ${chk.est.grid.nx} × ${chk.est.grid.ny}, ~${fmt(chk.est.contrib,0)} pulses within the Gaussian support per point.`);
+  try {
+    const {res, checks} = await runJob({cmd:'run', params}, p => setProg('run'+c.id, lbl, p));
+    setProg('run'+c.id, lbl, 1);
+    c.res_ = res; c.resKey = key; c.runParams = params; c.snap = snapOf(c); c.cls = null; c.conv = null; ui.selRegion = -1;
+    const cl = regionStats(c);
+    checks.push({id:'area', name:'Region areas sum to 100 %', value: Math.abs(cl.sumPct-100)/100, unit:'rel', status: Math.abs(cl.sumPct-100) < 1e-6 ? 'Pass' : 'Fail', detail:`${cl.sumPct.toFixed(9)} %`});
+    c.checks = checks;
+    const dt = (performance.now()-t0)/1000;
+    log(`${c.name} done in ${dt.toFixed(2)} s.`, 'ok');
+    checks.forEach(k => log(`  ${k.status}  ${k.name}${k.detail ? ' — ' + k.detail : ''}`, k.status === 'Fail' ? 'e' : k.status === 'Warning' ? 'w' : ''));
+    status(`${c.name}: done in ${dt.toFixed(2)} s`);
+    renderAll();
+    if (chk.est.ops*4 < 2.4e8){ await convergence(c, true); return; }
+    log(`  Grid convergence not checked automatically (a 2× grid would take ~${fmt(chk.est.ops*4/1.2e8,0)} s). Use "Check grid convergence" in Scan.`, 'w');
+    setRunning(false);
+  } catch(e){ log((e === 'Stopped' ? 'Run stopped' : 'Run failed: ' + e) + (c.res_ ? ' — the previous result is kept and marked stale.' : '.'), e === 'Stopped' ? 'w' : 'e'); status(e === 'Stopped' ? 'Stopped' : 'Run failed'); setRunning(false); renderAll(); }
+}
+async function convergence(c, auto){
+  c = c || C();
+  if (!auto && running){ status('Busy — wait for the current job or press Stop.'); return; }
+  if (!c.res_ || isStale(c)){ log('Run the case first (results are missing or stale).', 'w'); if (auto) setRunning(false); return; }
+  const base = c.runParams;
+  setRunning(true);
+  status(`${c.name}: grid convergence check…`, true);
+  try {
+    const b = (await runJob({cmd:'run', params:{...base, res:base.res*2}, noChecks:true}, p => setProg('conv'+c.id, `${c.name} · 2× grid`, p))).res;
+    const a = c.res_; const ua = E.uniformity(a.F), ub = E.uniformity(b.F);
+    const ca = regionStats(c), cb = E.classify(b, {group:'pair', mergeNone:true});
+    let worstA = 0, worstK = '';
+    new Set([...ca.regions.map(r=>r.key), ...cb.regions.map(r=>r.key)]).forEach(k => { const x = (ca.regions.find(r=>r.key===k)||{areaPct:0}).areaPct, y = (cb.regions.find(r=>r.key===k)||{areaPct:0}).areaPct; if (Math.abs(x-y) > worstA){ worstA = Math.abs(x-y); worstK = k; } });
+    const em = Math.abs(ua.mean-ub.mean)/ub.mean, ep = Math.abs(ua.max-ub.max)/ub.max;
+    const st = (v, t) => v <= t ? 'Pass' : v <= 3*t ? 'Warning' : 'Fail';
+    c.conv = [
+      {name:'Grid convergence — mean F_acc', status: st(em, CONV_TOL.mean), detail:`${(100*em).toFixed(3)} % (target ≤ 0.5 %)`},
+      {name:'Grid convergence — peak F_acc', status: st(ep, CONV_TOL.peak), detail:`${(100*ep).toFixed(3)} % (target ≤ 1 %)`},
+      {name:'Grid convergence — area fraction', status: st(worstA, CONV_TOL.area), detail:`worst (${worstK}) Δ ${worstA.toFixed(3)} %p (target ≤ 0.5 %p)`}];
+    c.conv.forEach(r => log(`  ${r.status}  ${r.name} — ${r.detail}`, r.status==='Fail'?'e':r.status==='Warning'?'w':''));
+    if (c.conv.some(r => r.status !== 'Pass')) log(`  ${c.name}: results change with a finer grid — raise the resolution before reading area fractions.`, 'w');
+    status(`${c.name}: convergence ${c.conv.every(r=>r.status==='Pass') ? 'passed' : 'needs a finer grid'}`);
+    if (P.cases[P.active] === c){ renderSettings(); if (ui.gtab === 'table') drawTable(); }
+  } catch(e){ if (e !== 'Stopped') log('Convergence check failed: ' + e, 'e'); }
+  setRunning(false);
+}
+
+// ---------- tree ----------
+function renderTree(){
+  const tn = (node, label, cid, lv, icon, extra='') => `<li><div class="tn${!P.cases[cid].res_ && node==='results' ? ' off' : ''}" data-tn="${node}" data-cid="${cid}" style="padding-left:${6+lv*16}px" aria-selected="${ui.node===node && cid===P.active}"><span class="tw"></span><svg class="i"><use href="#${icon}"/></svg><span class="tl">${esc(label)}</span>${extra}</div></li>`;
+  let h = `<li><div class="tn" data-tn="project" style="padding-left:6px" aria-selected="${ui.node==='project'}"><span class="tw"></span><svg class="i"><use href="#i-fold"/></svg><span class="tl">${esc(P.name)}</span><span class="tb">${P.cases.length} case${P.cases.length>1?'s':''}</span></div></li>`;
+  P.cases.forEach((c, i) => {
+    const open = ui.caseOpen[c.id] !== false;
+    h += `<li><div class="tn${i===P.active?' act':''}" data-case="${i}" style="padding-left:22px"><span class="tw" data-tog-case="${c.id}">${open?'▾':'▸'}</span><svg class="i"><use href="#i-case"/></svg><span class="tl">${esc(c.name)}</span>${isStale(c)?'<span class="dirty-dot" title="Inputs changed — results are stale"></span>':''}<span class="tb">${c.res_ ? 'solved' : ''}</span></div></li>`;
+    if (open){
+      const b = resolveBeam(c);
+      h += tn('beam', `Beam — ${fmt(b.F0)} mJ/cm², D ${fmt(2*b.wx)} µm`, i, 2, 'i-beam');
+      h += tn('scan', `Scan — ${c.scan.mode}`, i, 2, 'i-scan');
+      h += tn('thresh', `Threshold — ${c.th.inner} / ${c.th.outer}`, i, 2, 'i-thresh');
+      h += tn('results', 'Results', i, 2, 'i-acc');
+    }
+  });
+  $('#tree').innerHTML = h;
+}
+$('#tree').addEventListener('click', e => {
+  const tc = e.target.closest('[data-tog-case]'); if (tc){ const id = tc.dataset.togCase; ui.caseOpen[id] = ui.caseOpen[id] === false; renderTree(); return; }
+  const cs = e.target.closest('[data-case]'); if (cs){ selectCase(+cs.dataset.case); return; }
+  const t = e.target.closest('[data-tn]'); if (!t) return;
+  if (t.dataset.cid !== undefined && +t.dataset.cid !== P.active) selectCase(+t.dataset.cid, true);
+  setNode(t.dataset.tn);
+});
+function selectCase(i, quiet){ P.active = clamp(i, 0, P.cases.length-1); ui.selRegion = -1; ui.view = null; renderAll(); if (!quiet) status(`Active: ${C().name}`); }
+function setNode(n){
+  ui.node = n;
+  if (n === 'sweep') showGTab('sweep');
+  else if (n === 'results' && ui.gtab === 'sweep') showGTab('map');
+  else if (n === 'beam' && ui.gtab === 'map' && !C().res_){ C().view.map = 'single'; scheduleDraw(); }
+  renderTree(); renderSettings(); renderTabs();
+}
+
+// ---------- settings ----------
+const SUB = {project:'Project', beam:'Beam', scan:'Scan', thresh:'Threshold', results:'Results', sweep:'N-Sweep'};
+const inp = (k, v, a='') => `<input type="number" data-k="${k}" value="${fin(+v) ? +v : ''}" ${a}>`;
+const sel = (k, v, opts) => `<select data-k="${k}">${opts.map(o=>`<option value="${o[0]}"${String(o[0])===String(v)?' selected':''}>${esc(o[1])}</option>`).join('')}</select>`;
+const fu = (label, control, unit) => `<div class="f"><label>${label}</label><div class="funit">${control}<span>${unit||''}</span></div></div>`;
+const sec = (title, body, open=true) => `<details class="sec"${open?' open':''}><summary>${title}</summary><div class="sbody">${body}</div></details>`;
+const ro = (k, unit, label) => `<div class="f"><label>${label}</label><div class="funit"><input type="text" readonly data-d="${k}"><span>${unit||''}</span></div></div>`;
+const badge = s => `<span class="badge ${s==='N/A'?'NA':s}">${s}</span>`;
+function checksHTML(c){
+  if (!c.checks) return '<div class="note">Run the case to see its checks.</div>';
+  const rows = [...c.checks, ...(c.conv||[])];
+  return `<table class="ptab">${rows.map(k=>`<tr><th>${esc(k.name)}${k.detail?`<br><span class="note">${esc(k.detail)}</span>`:''}</th><td>${badge(k.status)}</td></tr>`).join('')}</table>${c.conv ? '' : '<div class="note">Grid convergence not checked yet.</div>'}${isStale(c)?'<div class="note warn">Inputs changed since this run.</div>':''}`;
+}
+function settingsHTML(){
+  const c = C(), n = ui.node;
+  if (n === 'project') return sec('Project', `<div class="f"><label>Name</label><input type="text" data-k="P.name" value="${esc(P.name)}"></div>
+      <table class="ptab"><tr><th>App version</th><td>${APP_VERSION}</td></tr><tr><th>Engine version</th><td>${E.ENGINE_VERSION}</td></tr><tr><th>Cases</th><td>${P.cases.length}</td></tr></table>
+      <div class="note">Save stores the conditions of every case as JSON. Results are recomputed with Run.</div>
+      <div class="btnrow"><button class="btn" data-act="saveProject">Save conditions</button><button class="btn" data-act="openProject">Open…</button></div>`);
+  if (n === 'beam'){
+    const b = c.beam; let h = sec('Case', `<div class="f"><label>Label</label><input type="text" data-k="name" value="${esc(c.name)}" placeholder="e.g. 360 mJ/cm² · N=10"></div>`);
+    let body = `<div class="f"><label>Input</label>${sel('beam.mode', b.mode, [['direct','Direct — F0 and D'],['energy','Power / energy — F0 from P and f, or Ep'],['fit','Fit from width — D from SEM width at F0']])}</div>`;
+    if (b.mode === 'direct') body += fu('Peak fluence F0', inp('beam.F0', b.F0, 'step="1" min="0"'), 'mJ/cm²');
+    if (b.mode === 'energy'){
+      body += `<div class="f"><label>Energy from</label>${sel('beam.eIn', b.eIn, [['Pf','Average power P and rep. rate f'],['Ep','Pulse energy Ep']])}</div>`;
+      body += b.eIn === 'Pf' ? `<div class="g2">${fu('Power P', inp('beam.P', b.P, 'step="0.01" min="0"'), 'W')}${fu('Rep. rate f', inp('beam.f', b.f, 'step="1" min="0"'), 'kHz')}</div>` : fu('Pulse energy Ep', inp('beam.Ep', b.Ep, 'step="0.001" min="0"'), 'mJ');
+      body += ro('F0', 'mJ/cm²', 'F0 (derived)');
+      if (b.eIn === 'Pf') body += `<div class="note">Ep = P / f (sample-plane average power, stable pulse train).</div>`;
+    }
+    if (b.mode !== 'fit'){
+      body += fu(b.ellip ? '1/e² diameter Dx' : '1/e² diameter D', inp('beam.Dx', b.Dx, 'step="1" min="0"'), 'µm');
+      body += `<label class="chk"><input type="checkbox" data-k="beam.ellip" ${b.ellip?'checked':''}> Elliptical (axis-aligned)</label>`;
+      if (b.ellip) body += fu('1/e² diameter Dy', inp('beam.Dy', b.Dy, 'step="1" min="0"'), 'µm');
+    } else {
+      const rows = fitRows(b);
+      body += fu('Peak fluence F0 (fixed)', inp('beam.fitF0', b.fitF0, 'step="1" min="0"'), 'mJ/cm²');
+      body += `<table class="wtbl"><tr><th>Use</th><th>F_th [mJ/cm²]</th><th>Width W [µm]</th><th style="text-align:right">D [µm]</th><th></th></tr>
+        ${b.widths.map((w,i)=>`<tr><td><input type="radio" name="fitPick" data-pick="${i}" ${i===(b.fitPick|0)?'checked':''}></td><td><input type="number" data-k="beam.widths.${i}.T" value="${w.T}"></td><td><input type="number" data-k="beam.widths.${i}.W" value="${w.W}"></td><td class="r">${fmt(rows[i].D)}</td><td><button class="xbtn" data-delwidth="${i}" title="Remove">✕</button></td></tr>`).join('')}</table>
+        <div class="btnrow"><button class="btn" data-act="addWidth">Add width</button></div>
+        <div class="note">D = W / √(ln(F0/F_th)/2). Pick the row to apply.${rows.filter(r=>fin(r.D)).length > 1 ? ` Spread between rows: ${fmt(100*(Math.max(...rows.filter(r=>fin(r.D)).map(r=>r.D))-Math.min(...rows.filter(r=>fin(r.D)).map(r=>r.D)))/Math.min(...rows.filter(r=>fin(r.D)).map(r=>r.D)),1)} %.` : ''} SEM widths are empirical; the result is not the optical beam diameter.</div>`;
+    }
+    h += sec('Beam', body);
+    h += sec('Derived (1/e² definition, σ = D/4)', `<table class="ptab" data-d="beamTab"></table>`);
+    return h;
+  }
+  if (n === 'scan'){
+    const s = c.scan, r = s.mode === 'raster'; let h = sec('Scan', `<div class="f"><label>Mode</label>${sel('scan.mode', s.mode, [['single','Single shot'],['line','Line'],['raster','Raster (orthogonal, single pass)']])}</div>`);
+    if (s.mode !== 'single'){
+      h += sec('Pulse Pitch (x)', `<div class="f"><label>Input</label>${sel('scan.xIn', s.xIn, [['p','Pitch px'],['N','Overlap Nx'],['vf','Speed v and rep. rate f']])}</div>
+        ${s.xIn==='p' ? fu('Pitch px', inp('scan.px', s.px, 'step="0.1" min="0"'), 'µm') : ''}
+        ${s.xIn==='N' ? fu('Overlap Nx', inp('scan.Nx', s.Nx, 'step="0.5" min="0"'), '') : ''}
+        ${s.xIn==='vf' ? `<div class="g2">${fu('Speed v', inp('scan.v', s.v, 'step="1" min="0"'), 'mm/s')}${fu('Rep. rate f', inp('scan.f', s.f, 'step="1" min="0"'), 'kHz')}</div>` : ''}
+        ${s.xIn==='p' ? ro('Nx', '', 'Nx = D_ref / px') : ro('px', 'µm', 'px (derived)')}`);
+      if (r) h += sec('Hatch Spacing (y)', `<div class="f"><label>Input</label>${sel('scan.yIn', s.yIn, [['p','Hatch py'],['N','Overlap Ny']])}</div>
+        ${s.yIn==='p' ? fu('Hatch py', inp('scan.py', s.py, 'step="0.1" min="0"'), 'µm') + ro('Ny','','Ny = D_ref / py') : fu('Overlap Ny', inp('scan.Ny', s.Ny, 'step="0.5" min="0"'), '') + ro('py','µm','py (derived)')}`);
+      h += sec('Overlap Reference', `<div class="f"><label>D_ref</label>${sel('scan.dref', s.dref, [['e2','1/e² diameter'],['outer','Outer threshold width'],['custom','Custom']])}</div>
+        ${s.dref==='custom' ? fu('D_ref', inp('scan.drefVal', s.drefVal, 'step="1" min="0"'), 'µm') : ''}
+        <table class="ptab" data-d="ovTab"></table><div class="note">N is D_ref / pitch, not the number of pulses a point receives.</div>`);
+    }
+    h += sec('Calculation Area', `${s.mode==='line' ? fu('Line y half-range (0 = auto)', inp('scan.lineYh', s.lineYh, 'step="1" min="0"'), 'µm') + `<div class="note" data-d="yNote"></div>` : ''}
+      <div class="f"><label>Resolution</label>${sel('res', c.res, [['0.5','0.5× — preview'],['1','1× — default'],['2','2× — fine'],['3','3× — very fine']])}</div>
+      <table class="ptab" data-d="estTab"></table><div class="note" data-d="estNote"></div>
+      <div class="note">${s.mode==='single' ? 'Single shot: a finite area around the pulse.' : s.mode==='line' ? 'Steady-state cell: one pitch in x, the y range above. Keep y fixed when comparing cases.' : 'Steady-state cell: px × py.'} Cell-centred grid, no duplicated boundary points.</div>
+      <div class="btnrow"><button class="btn" data-act="checkConv">Check grid convergence</button></div>`);
+    return h;
+  }
+  if (n === 'thresh'){
+    return sec('Single-pulse Thresholds', `${fu('Inner', inp('th.inner', c.th.inner, 'step="1" min="0"'), 'mJ/cm²')}
+        ${fu('Outer', inp('th.outer', c.th.outer, 'step="1" min="0"'), 'mJ/cm²')}
+        ${fu('Count cutoff', inp('th.cut', c.th.cut, 'step="0.1" min="0"'), 'mJ/cm²')}
+        <table class="ptab" data-d="thTab"></table>
+        <div class="note">Each pulse's own fluence at a point sets its class: k_in (F ≥ inner), k_out (outer ≤ F &lt; inner), k_sub (cutoff ≤ F &lt; outer). The accumulated sum is never compared with these thresholds. The cutoff only limits counting; F_acc includes every pulse.</div>
+        <div class="note warn">Model assumption: the same thresholds apply to every pulse. 290 / 140 come from single-shot SEM and are not general melt thresholds.</div>`);
+  }
+  if (n === 'results'){
+    const v = c.view;
+    return sec('Display', `<div class="f"><label>Map</label>${sel('view.map', v.map, MAPOPTS)}</div>
+        <div class="f"><label>Colour map</label>${sel('view.cmap', v.cmap, [['viridis','Viridis'],['inferno','Inferno'],['magma','Magma'],['turbo','Turbo']])}</div>
+        <div class="f"><label>Colour scale</label>${sel('view.scale', v.scale, [['auto','This case'],['common','Common to all solved cases'],['manual','Manual']])}</div>
+        ${v.scale==='manual' ? `<div class="g2">${fu('Min', inp('view.vmin', v.vmin), '')}${fu('Max', inp('view.vmax', v.vmax), '')}</div>` : ''}
+        <div class="g2">${fu('Display tiles x (0 = auto)', inp('view.tilesX', v.tilesX, 'step="1" min="0"'), '')}${fu('Tiles y', inp('view.tilesY', v.tilesY, 'step="1" min="0"'), '')}</div>
+        <div class="note">Tiles repeat the steady-state cell for viewing only; they are not a finite scan.</div>`)
+      + sec('Checks', checksHTML(c));
+  }
+  if (n === 'sweep'){
+    const s = P.sweep, raster = c.scan.mode === 'raster';
+    return sec('Overlap Sweep — active case', `<div class="f"><label>Axis</label>${sel('P.sweep.axis', raster ? s.axis : 'x', raster ? [['x','Nx (py fixed)'],['y','Ny (px fixed)']] : [['x','Nx']])}</div>
+        <div class="g2">${fu('N from', inp('P.sweep.from', s.from, 'step="0.5" min="0"'), '')}${fu('to', inp('P.sweep.to', s.to, 'step="0.5" min="0"'), '')}</div>
+        ${fu('Steps', inp('P.sweep.steps', s.steps, 'step="1" min="2" max="40"'), '')}
+        <div class="f"><label>Resolution</label>${sel('P.sweep.res', s.res, [['0.5','0.5×'],['0.7','0.7×'],['1','1×']])}</div>
+        <div class="note">One axis changes; beam, thresholds, D_ref${c.scan.mode==='line' ? ' and the line y range (' + fmt(resolveScan(c, resolveBeam(c)).lineYh) + ' µm)' : ''} stay fixed.</div>
+        <div class="btnrow"><button class="btn go" data-act="runSweep" ${c.scan.mode==='single'?'disabled':''}>Run Sweep</button><button class="btn" data-act="exSweep">Sweep CSV</button></div>
+        ${c.scan.mode==='single' ? '<div class="note err">Sweep needs a line or raster scan.</div>' : ''}`)
+      + (P.sweepRes ? sec('Last Sweep', `<div class="note">${esc(P.sweepRes.desc)}</div>${sweepStale() ? `<div class="note warn">Earlier result: ${esc(sweepStale())}. Run the sweep again to update.</div>` : ''}`) : '');
+  }
+  return '';
+}
+function renderSettings(){
+  $('#setSub').textContent = (ui.node === 'project' || ui.node === 'sweep' ? '' : C().name + ' — ') + (SUB[ui.node] || '');
+  const st = $('#settings'); const top = st.scrollTop; const same = st.dataset.node === ui.node; const open = $$('#settings details.sec').map(d => d.open);
+  st.innerHTML = settingsHTML();
+  if (same) $$('#settings details.sec').forEach((d,i) => { if (open[i] !== undefined) d.open = open[i]; });
+  st.dataset.node = ui.node; st.scrollTop = top;
+  if (running) setRunning(true);
+  refreshDerived();
+}
+function refreshDerived(){
+  const c = C(); const chk = checkInputs(c); const b = chk.beam, s = chk.scan;
+  const set = (k, v) => $$(`#settings [data-d="${k}"]`).forEach(el => { if (el.tagName === 'INPUT') el.value = v; else el.innerHTML = v; });
+  set('F0', fmt(b.F0)); set('px', fmt(s.px)); set('py', fmt(s.py)); set('Nx', fmt(s.Nx)); set('Ny', fmt(s.Ny));
+  const D = 2*b.wx;
+  set('beamTab', `<tr><th>F0</th><td>${fmt(b.F0)} mJ/cm²</td></tr><tr><th>D (1/e²)${b.wy!==b.wx?' x / y':''}</th><td>${fmt(D)}${b.wy!==b.wx?' / '+fmt(2*b.wy):''} µm</td></tr><tr><th>w = D/2</th><td>${fmt(b.wx)} µm</td></tr><tr><th>σ = D/4</th><td>${fmt(b.wx/2)} µm</td></tr><tr><th>FWHM = w√(2 ln2)</th><td>${fmt(b.wx*Math.sqrt(2*Math.LN2))} µm</td></tr><tr><th>Ep = π wx wy F0 / 2</th><td>${fmt(b.Ep)} mJ</td></tr><tr><th>Width @ inner ${c.th.inner}</th><td>${fmt(E.thresholdWidth(b.F0, D, c.th.inner))} µm</td></tr><tr><th>Width @ outer ${c.th.outer}</th><td>${fmt(E.thresholdWidth(b.F0, D, c.th.outer))} µm</td></tr>`);
+  set('thTab', `<tr><th>Single-pulse width @ inner</th><td>${fmt(E.thresholdWidth(b.F0, D, c.th.inner))} µm</td></tr><tr><th>Single-pulse width @ outer</th><td>${fmt(E.thresholdWidth(b.F0, D, c.th.outer))} µm</td></tr><tr><th>Width @ cutoff</th><td>${fmt(E.thresholdWidth(b.F0, D, c.th.cut))} µm</td></tr>`);
+  if (s.scan.mode !== 'single') set('ovTab', `<tr><th>D_ref x${s.scan.mode==='raster'?' / y':''}</th><td>${fmt(s.Dx)}${s.scan.mode==='raster'?' / '+fmt(s.Dy):''} µm</td></tr><tr><th>Nx</th><td>${fmt(s.Nx)}</td></tr><tr><th>Overlap x</th><td>${fmt(s.Ox,1)} %${s.Ox<0?' (gap)':''}</td></tr>${s.scan.mode==='raster'?`<tr><th>Ny</th><td>${fmt(s.Ny)}</td></tr><tr><th>Overlap y</th><td>${fmt(s.Oy,1)} %</td></tr><tr><th>Steady-state mean Ep/(px·py)</th><td>${fmt(b.Ep/(s.px*s.py*1e-8))} mJ/cm²</td></tr>`:''}<tr><th>Speed at ${c.scan.f} kHz</th><td>${fmt(s.v)} mm/s</td></tr>`);
+  set('yNote', `Using ±${fmt(s.lineYh)} µm${s.lineAuto ? ' (auto: 1.35 × outer single-pulse half-width)' : ''}. Area % depends on this range.`);
+  const est = chk.est;
+  set('estTab', est ? `${s.scan.mode === 'line' ? `<tr><th>Line y range</th><td>±${fmt(s.lineYh)} µm (${s.lineAuto ? 'auto' : 'manual'})</td></tr>` : ''}<tr><th>Area</th><td>${fmt(est.box.x1-est.box.x0)} × ${fmt(est.box.y1-est.box.y0)} µm = ${fmt((est.box.x1-est.box.x0)*(est.box.y1-est.box.y0))} µm²</td></tr><tr><th>Grid</th><td>${est.grid.nx} × ${est.grid.ny} (${est.pts.toLocaleString()} pts)</td></tr><tr><th>Δx / Δy</th><td>${fmt(est.grid.dx)} / ${fmt(est.grid.dy)} µm</td></tr><tr><th>Pulses per point (in support)</th><td>${fmt(est.contrib,0)}</td></tr><tr><th>Memory</th><td>${fmt(est.bytes/1048576,1)} MB</td></tr><tr><th>Est. time</th><td>~${fmt(Math.max(0.05, est.ops/1.2e8),1)} s</td></tr>` : '');
+  set('estNote', chk.err.map(e=>`<span class="note err">${esc(e)}</span>`).join('<br>') + (chk.err.length && chk.warn.length ? '<br>' : '') + chk.warn.map(w=>`<span class="note warn">${esc(w)}</span>`).join('<br>'));
+  $$('#settings input[data-k]').forEach(el => el.classList.remove('bad'));
+  if (chk.err.some(e=>/Threshold/.test(e))) $$('#settings input[data-k^="th."]').forEach(el=>el.classList.add('bad'));
+  if (chk.err.some(e=>/pitch|Hatch/i.test(e))) $$('#settings input[data-k^="scan.p"],#settings input[data-k^="scan.N"]').forEach(el=>el.classList.add('bad'));
+  $('#engineInfo').textContent = `Engine ${E.ENGINE_VERSION} · ${workerOK ? 'background worker' : 'main thread'}`;
+}
+function setPath(obj, path, val){ const k = path.split('.'); let o = obj; for (let i=0;i<k.length-1;i++) o = o[k[i]]; o[k[k.length-1]] = val; }
+function onSettingInput(el, commit){
+  const k = el.dataset.k; if (!k) return;
+  let v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? NaN : +el.value) : el.value;
+  if (el.tagName === 'SELECT' && /^(res|P\.sweep\.res)$/.test(k)) v = +v;
+  if (k.startsWith('P.')) setPath(P, k.slice(2), v); else setPath(C(), k, v);
+  if (k.startsWith('view.')){ ui.view = /tiles/.test(k) ? null : ui.view; if (k === 'view.map'){ ui.selRegion = -1; } }
+  afterChange(commit || el.tagName === 'SELECT' || el.type === 'checkbox');
+}
+let rsT = 0;
+function afterChange(full){
+  if (full){ refreshDerived(); clearTimeout(rsT); rsT = setTimeout(() => { const f = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k; renderSettings(); if (f){ const el = document.querySelector(`#settings [data-k="${f}"]`); if (el) el.focus(); } }, 0); }
+  else refreshDerived();
+  renderTree(); renderTabs(); scheduleDraw(); autosave();
+}
+$('#settings').addEventListener('input', e => { if (e.target.dataset.k && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') onSettingInput(e.target, false); });
+$('#settings').addEventListener('change', e => {
+  if (e.target.dataset.pick !== undefined){ C().beam.fitPick = +e.target.dataset.pick; afterChange(true); return; }
+  if (e.target.dataset.k) onSettingInput(e.target, true);
+});
+$('#settings').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.metaKey || e.ctrlKey) return;
+  const el = e.target; if (el.tagName !== 'INPUT' || !el.dataset.k) return;
+  e.preventDefault(); onSettingInput(el, true);
+});
+$('#settings').addEventListener('click', e => { const t = e.target.closest('[data-delwidth]'); if (t){ const b = C().beam; b.widths.splice(+t.dataset.delwidth, 1); b.fitPick = clamp(b.fitPick|0, 0, Math.max(0, b.widths.length-1)); afterChange(true); } });
+
+// ---------- graphics tabs ----------
+const MAPOPTS = [['single','Single pulse F'],['acc','Accumulated F_acc'],['smax','Maximum single-pulse F'],['region','Region (k_in, k_out)'],['rmean','Region mean F_acc'],['kin','Shot count k_in'],['kout','Shot count k_out'],['ktot','Shot count k_total']];
+const MAP3 = [['single','Single pulse F'],['acc','Accumulated F_acc'],['smax','Maximum single-pulse F']];
+const isFluence = m => m === 'single' || m === 'acc' || m === 'smax';
+function renderTabs(){
+  const c = C();
+  $('#itabs').innerHTML = P.cases.map((cc,i)=>`<div class="itab${i===P.active?' on':''}" data-itab="${i}" title="${esc(cc.name)}">${isStale(cc)?'<span class="dirty-dot"></span>':''}<span class="nm2">${esc(cc.name)}</span><button class="x" data-xcase="${i}" title="Close case">×</button></div>`).join('');
+  $$('.wtab[data-gtab]').forEach(b => b.setAttribute('aria-selected', b.dataset.gtab === ui.gtab));
+  const g = ui.gtab, twoD = g === 'map';
+  $('#mapSelWrap').hidden = !(g === 'map' || g === '3d' || g === 'profile');
+  if (g === 'map'){ $('#mapSelLbl').textContent = 'Map'; $('#mapSel').innerHTML = MAPOPTS.map(m=>`<option value="${m[0]}"${c.view.map===m[0]?' selected':''}>${m[1]}</option>`).join(''); }
+  if (g === '3d'){ $('#mapSelLbl').textContent = 'Surface'; $('#mapSel').innerHTML = MAP3.map(m=>`<option value="${m[0]}"${c.view.map3===m[0]?' selected':''}>${m[1]}</option>`).join(''); }
+  if (g === 'profile'){ $('#mapSelLbl').textContent = 'Section'; $('#mapSel').innerHTML = [['x','x through the pulse row'],['y','y through the pulse column']].map(m=>`<option value="${m[0]}"${c.view.prof===m[0]?' selected':''}>${m[1]}</option>`).join(''); }
+  $('#cmapWrap').hidden = !(g === 'map' || g === '3d');
+  $('#scaleWrap').hidden = !(g === 'map' || g === '3d');
+  $('#cmpWrap').hidden = g !== 'profile';
+  $('#cmapSel').value = c.view.cmap; $('#scaleSel').value = c.view.scale; $('#cmpChk').checked = !!c.view.cmp;
+  $('#tilesWrap').hidden = !twoD || c.scan.mode === 'single' || c.view.map === 'single';
+  $('#tilesX').value = c.view.tilesX || ''; $('#tilesY').value = c.view.tilesY || ''; $('#tilesX').placeholder = $('#tilesY').placeholder = 'auto';
+  $$('#gtool [data-g2]').forEach(b => b.disabled = !twoD);
+  $$('#gtool [data-tog]').forEach(b => b.setAttribute('aria-pressed', !!c.view[b.dataset.tog]));
+  $$('[data-map]').forEach(b => { const m = c.view.map; b.setAttribute('aria-pressed', ui.gtab === 'map' && (b.dataset.map === m || (b.dataset.map === 'region' && m === 'rmean') || (b.dataset.map === 'ktot' && /^k/.test(m)))); });
+  $$('.bbtn[data-gtab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.gtab === ui.gtab));
+  $$('.bbtn[data-node]').forEach(b => b.setAttribute('aria-pressed', b.dataset.node === ui.node));
+  $('#ttl').textContent = `${P.name} — ${c.name} — Fluence Atlas (Demo)`;
+  $$('.rdot').forEach(d => d.hidden = !isStale(c));
+  const stT = staleText(); $('#stale').textContent = stT; $('#stale').hidden = !stT; $('.gbody').classList.toggle('has-stale', !!stT && ui.gtab !== 'map' && ui.gtab !== '3d');
+}
+function showGTab(t){
+  ui.gtab = t;
+  $('#stage').hidden = t !== 'map'; $('#plotWrap').hidden = !(t === 'profile' || t === 'sweep'); $('#p3d').hidden = t !== '3d'; $('#tblWrap').hidden = t !== 'table';
+  renderTabs(); scheduleDraw();
+}
+$('#itabs').addEventListener('click', e => { const x = e.target.closest('[data-xcase]'); if (x){ closeCase(+x.dataset.xcase); return; } const t = e.target.closest('[data-itab]'); if (t) selectCase(+t.dataset.itab); });
+$('#mapSel').addEventListener('change', e => { const c = C(); const k = ui.gtab === '3d' ? 'map3' : ui.gtab === 'profile' ? 'prof' : 'map'; c.view[k] = e.target.value; ui.selRegion = -1; ui.view = null; if (ui.node === 'results') renderSettings(); renderTabs(); scheduleDraw(); autosave(); });
+$('#cmapSel').addEventListener('change', e => { C().view.cmap = e.target.value; if (ui.node==='results') renderSettings(); scheduleDraw(); autosave(); });
+$('#scaleSel').addEventListener('change', e => { C().view.scale = e.target.value; if (ui.node==='results') renderSettings(); scheduleDraw(); autosave(); });
+$('#cmpChk').addEventListener('change', e => { C().view.cmp = e.target.checked; scheduleDraw(); });
+['tilesX','tilesY'].forEach(id => { const el = $('#'+id); el.addEventListener('change', e => { C().view[id] = Math.max(0, Math.min(40, +e.target.value||0)); ui.view = null; scheduleDraw(); }); el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey){ e.preventDefault(); el.dispatchEvent(new Event('change')); } }); });
+
+// ---------- map data ----------
+function singleGrid(c, n){
+  const b = resolveBeam(c); const R = Math.max(b.wx, b.wy)*1.25; n = n || 240; const d = 2*R/n;
+  const arr = new Float64Array(n*n);
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++){ const x = -R+(k+0.5)*d, y = -R+(r+0.5)*d; arr[r*n+k] = b.F0*Math.exp(-2*(x*x/(b.wx*b.wx) + y*y/(b.wy*b.wy))); }
+  return {arr, grid:{nx:n, ny:n, dx:d, dy:d, x0:-R, y0:-R}, box:{x0:-R, x1:R, y0:-R, y1:R, periodicX:false, periodicY:false}, b};
+}
+function mapArray(c, m){
+  // returns {arr, kind:'cont'|'count'|'cat', grid, box, title, unit}
+  if (m === 'single'){ const s = singleGrid(c); return {arr:s.arr, kind:'cont', grid:s.grid, box:s.box, title:'Single pulse F (mJ/cm²)'}; }
+  const r = c.res_; if (!r) return null; const N = r.F.length;
+  if (m === 'acc') return {arr:r.F, kind:'cont', grid:r.grid, box:r.box, title:'F_acc (mJ/cm²)'};
+  if (m === 'smax') return {arr:r.Smax, kind:'cont', grid:r.grid, box:r.box, title:'Max single-pulse F (mJ/cm²)'};
+  if (m === 'rmean'){ const cl = regionStats(c); const a = new Float64Array(N); for (let i=0;i<N;i++) a[i] = cl.regions[cl.lab[i]].mean; return {arr:a, kind:'cont', grid:r.grid, box:r.box, title:'Region mean F_acc (mJ/cm²)', region:true}; }
+  if (m === 'region'){ const cl = regionStats(c); return {arr:cl.lab, kind:'cat', grid:r.grid, box:r.box, title:'Region (k_in, k_out)', region:true, legend: cl.order.map(id => ({id, label:cl.regions[id].label, color:cl.colorOf[id], val:cl.regions[id].areaPct}))}; }
+  const a = new Uint32Array(N); for (let i=0;i<N;i++) a[i] = m==='kin' ? r.Kin[i] : m==='kout' ? r.Kout[i] : r.Kin[i]+r.Kout[i]+r.Ksub[i];
+  return {arr:a, kind:'count', grid:r.grid, box:r.box, title:{kin:'k_in (F ≥ inner)', kout:'k_out (outer ≤ F < inner)', ktot:'k_total (F ≥ cutoff)'}[m]};
+}
+function arrRange(a){ let mn = Infinity, mx = -Infinity; for (let i=0;i<a.length;i++){ const v = a[i]; if (v<mn) mn = v; if (v>mx) mx = v; } return [mn, mx]; }
+function colourRange(c, m, spec){
+  if (spec.kind === 'cat') return null;
+  if (c.view.scale === 'manual' && fin(c.view.vmin) && fin(c.view.vmax) && c.view.vmax > c.view.vmin) return [c.view.vmin, c.view.vmax];
+  let [mn, mx] = arrRange(spec.arr);
+  if (c.view.scale === 'common'){ P.cases.forEach(cc => { if (cc === c || (m !== 'single' && (!cc.res_ || isStale(cc)))) return; const s2 = mapArray(cc, m); if (!s2) return; const [a, b] = arrRange(s2.arr); mn = Math.min(mn, a); mx = Math.max(mx, b); }); }
+  if (spec.kind === 'count' || m === 'single'){ mn = 0; }
+  if (!(mx > mn)) mx = mn + 1;
+  return [mn, mx];
+}
+
+// ---------- 2D drawing ----------
+const stage = $('#stage'), cv = $('#view');
+let drawPending = false;
+function scheduleDraw(){ if (drawPending) return; drawPending = true; requestAnimationFrame(() => { drawPending = false; draw(); }); }
+function sizeCanvas(canvas, host){ const r = host.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; const W = Math.max(1, Math.round(r.width*dpr)), H = Math.max(1, Math.round(r.height*dpr)); if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; } return {W:r.width, H:r.height, dpr}; }
+function tiles(c, box){
+  if (!box.periodicX) return [1,1];
+  const b = resolveBeam(c); const W = box.x1-box.x0, H = box.y1-box.y0;
+  let tx = c.view.tilesX || clamp(Math.ceil(2.6*Math.max(b.wx,b.wy)/W), 1, 30);
+  let ty = box.periodicY ? (c.view.tilesY || clamp(Math.ceil(2.6*Math.max(b.wx,b.wy)/H), 1, 30)) : 1;
+  while (tx*ty > 400){ if (tx > ty) tx--; else ty--; }
+  return [tx, ty];
+}
+function extentOf(c, box){
+  const [tx, ty] = tiles(c, box); const W = box.x1-box.x0, H = box.y1-box.y0;
+  if (!box.periodicX) return {x0:box.x0, x1:box.x1, y0:box.y0, y1:box.y1, tx:1, ty:1, ox:0, oy:0};
+  const ox = -Math.floor((tx-1)/2)*W, oy = -Math.floor((ty-1)/2)*H;
+  return {x0:box.x0+ox, x1:box.x0+ox+tx*W, y0:box.y0+oy, y1:box.y0+oy+ty*H, tx, ty, ox, oy};
+}
+function fitView(ext, W, H){ const m = 56; const s = Math.max(1e-6, Math.min((W-2*m-80)/(ext.x1-ext.x0), (H-2*m)/(ext.y1-ext.y0))); return {s, ox: m + (W-2*m-80 - s*(ext.x1-ext.x0))/2 - s*ext.x0, oy: H - m - (H-2*m - s*(ext.y1-ext.y0))/2 + s*ext.y0}; }
+const w2s = (v, x, y) => [v.ox + v.s*x, v.oy - v.s*y];
+const s2w = (v, X, Y) => [(X - v.ox)/v.s, (v.oy - Y)/v.s];
+let imgCache = {key:null, canvas:null};
+function buildImage(c, spec, range){
+  const g = spec.grid; const L = lut(c.view.cmap);
+  const off = document.createElement('canvas'); off.width = g.nx; off.height = g.ny;
+  const ctx = off.getContext('2d'); const im = ctx.createImageData(g.nx, g.ny); const d = im.data;
+  const catRGB = spec.kind === 'cat' ? new Map(spec.legend.map(l => [l.id, hexRGB(l.color)])) : null;
+  const sel = spec.region ? ui.selRegion : -1; const lab = spec.region ? regionStats(c).lab : null;
+  for (let row = 0; row < g.ny; row++){
+    const src = row*g.nx, dst = (g.ny-1-row)*g.nx;
+    for (let col = 0; col < g.nx; col++){
+      const p = src+col, q = (dst+col)*4; let R, G, B;
+      if (spec.kind === 'cat'){ const cc = catRGB.get(spec.arr[p]) || [200,200,200]; R=cc[0]; G=cc[1]; B=cc[2]; }
+      else { const t = (spec.arr[p]-range[0])/(range[1]-range[0]); const k = clamp(Math.round(t*255),0,255)*3; R=L[k]; G=L[k+1]; B=L[k+2]; if (spec.kind === 'count' && spec.arr[p] === 0){ R=241; G=243; B=245; } }
+      if (sel >= 0 && lab[p] !== sel){ R = R*0.3+178.5; G = G*0.3+178.5; B = B*0.3+178.5; }
+      d[q]=R; d[q+1]=G; d[q+2]=B; d[q+3]=255;
+    }
+  }
+  ctx.putImageData(im, 0, 0); return off;
+}
+function niceStep(span, n){ const raw = span/Math.max(1,n); const p = Math.pow(10, Math.floor(Math.log10(raw))); const m = raw/p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10)*p; }
+function fmtTick(v, step){ const d = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step))); const s = v.toFixed(d); return s === '-0' ? '0' : s; }
+const FONT = () => getComputedStyle(document.body).fontFamily;
+function drawAxes(ctx, v, W, H){
+  ctx.save(); ctx.font = '11px ' + FONT(); ctx.fillStyle = '#333'; ctx.strokeStyle = '#555'; ctx.lineWidth = 1;
+  const [wx0, wy1] = s2w(v, 50, 10), [wx1, wy0] = s2w(v, W-90, H-26);
+  const sx = niceStep(wx1-wx0, Math.max(2, (W-140)/90)), sy = niceStep(wy1-wy0, Math.max(2, (H-40)/60));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.beginPath(); ctx.moveTo(44, H-24); ctx.lineTo(W-90, H-24); ctx.stroke();
+  for (let x = Math.ceil(wx0/sx)*sx; x <= wx1; x += sx){ const [X] = w2s(v, x, 0); if (X < 44) continue; ctx.beginPath(); ctx.moveTo(X, H-24); ctx.lineTo(X, H-20); ctx.stroke(); ctx.fillText(fmtTick(x, sx), X, H-18); }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.beginPath(); ctx.moveTo(44, 10); ctx.lineTo(44, H-24); ctx.stroke();
+  for (let y = Math.ceil(wy0/sy)*sy; y <= wy1; y += sy){ const [, Y] = w2s(v, 0, y); if (Y > H-24) continue; ctx.beginPath(); ctx.moveTo(44, Y); ctx.lineTo(40, Y); ctx.stroke(); ctx.fillText(fmtTick(y, sy), 37, Y); }
+  ctx.fillStyle = '#555'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText('x, y (µm)', 6, H-4); ctx.restore();
+}
+function marching(vals, g, level, ox, oy){
+  const segs = []; const nx = g.nx, ny = g.ny;
+  const X = k => g.x0 + (k+0.5)*g.dx + ox, Y = r => g.y0 + (r+0.5)*g.dy + oy;
+  for (let r = 0; r < ny-1; r++) for (let k = 0; k < nx-1; k++){
+    const a = vals[r*nx+k], b = vals[r*nx+k+1], d = vals[(r+1)*nx+k], e = vals[(r+1)*nx+k+1];
+    const idx = (a>=level?1:0) | (b>=level?2:0) | (e>=level?4:0) | (d>=level?8:0); if (idx === 0 || idx === 15) continue;
+    const lp = (v1, v2) => (level - v1)/((v2 - v1)||1e-12);
+    const pB = [X(k) + lp(a,b)*g.dx, Y(r)], pR = [X(k+1), Y(r) + lp(b,e)*g.dy], pT = [X(k) + lp(d,e)*g.dx, Y(r+1)], pL = [X(k), Y(r) + lp(a,d)*g.dy];
+    const S = (p,q) => segs.push([p[0],p[1],q[0],q[1]]);
+    switch (idx){ case 1: case 14: S(pL,pB); break; case 2: case 13: S(pB,pR); break; case 3: case 12: S(pL,pR); break; case 4: case 11: S(pR,pT); break; case 6: case 9: S(pB,pT); break; case 7: case 8: S(pL,pT); break; case 5: S(pL,pT); S(pB,pR); break; case 10: S(pL,pB); S(pR,pT); break; }
+  }
+  return segs;
+}
+function drawSegs(ctx, v, segs, color, dash){ ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1.4; if (dash) ctx.setLineDash(dash); ctx.beginPath(); for (const s of segs){ const [a,b] = w2s(v, s[0], s[1]), [c2,d] = w2s(v, s[2], s[3]); ctx.moveTo(a,b); ctx.lineTo(c2,d); } ctx.stroke(); ctx.restore(); }
+let lastDraw = null;
+function staleText(){
+  const c = C(), g = ui.gtab;
+  if (g === 'sweep'){ const st = sweepStale(); return st ? `Sweep is from earlier conditions (${st}) — run the sweep again to update.` : ''; }
+  if (!c.res_ || !isStale(c)) return '';
+  if ((g === 'map' && c.view.map === 'single') || (g === '3d' && c.view.map3 === 'single')) return '';
+  return `Showing results from earlier inputs (run at ${c.snap ? c.snap.time.slice(16,24) : '–'}) — press Run to update.`;
+}
+function draw(){
+  const stT = staleText(); $('#stale').textContent = stT; $('#stale').hidden = !stT; $('.gbody').classList.toggle('has-stale', !!stT && ui.gtab !== 'map' && ui.gtab !== '3d');
+  $$('.rdot').forEach(d => d.hidden = !isStale(C()));
+  if (ui.gtab === 'profile'){ drawProfile(); return; }
+  if (ui.gtab === 'sweep'){ drawSweep(); return; }
+  if (ui.gtab === '3d'){ draw3D(); return; }
+  if (ui.gtab === 'table'){ drawTable(); return; }
+  const {W, H, dpr} = sizeCanvas(cv, stage); const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  draw2D(ctx, W, H, false);
+}
+function draw2D(ctx, W, H, forExport){
+  const c = C(); const m = c.view.map; const spec = mapArray(c, m);
+  $('#empty').hidden = !!spec; $('#cbar').hidden = true; $('#lgd').hidden = true;
+  if (!spec){ lastDraw = null; return; }
+  const box = spec.box, ext = extentOf(c, box);
+  const vkey = [m === 'single' ? 'single' : 'res', c.id, ext.x0, ext.x1, ext.y0, ext.y1, Math.round(W), Math.round(H)].join('|');
+  if (!ui.view || ui.view.key !== vkey) ui.view = {...fitView(ext, W, H), key:vkey};
+  const v = ui.view; lastDraw = {spec, v, box};
+  const range = colourRange(c, m, spec);
+  ctx.save(); ctx.imageSmoothingEnabled = false;
+  if (forExport){ ctx.fillStyle = '#fff'; ctx.fillRect(0,0,W,H); }
+  const key = [c.id, c.resKey, m, c.view.cmap, range && range.join(','), ui.selRegion, m === 'single' ? JSON.stringify([c.beam, c.th]) : ''].join('|');
+  if (imgCache.key !== key) imgCache = {key, canvas: buildImage(c, spec, range)};
+  const BW = box.x1-box.x0, BH = box.y1-box.y0;
+  for (let ty = 0; ty < ext.ty; ty++) for (let tx = 0; tx < ext.tx; tx++){
+    const ox = ext.ox + tx*BW, oy = ext.oy + ty*BH;
+    const [X0, Y0] = w2s(v, box.x0+ox, box.y1+oy), [X1, Y1] = w2s(v, box.x1+ox, box.y0+oy);
+    ctx.drawImage(imgCache.canvas, X0, Y0, X1-X0+0.6, Y1-Y0+0.6);
+  }
+  // contours: single-pulse quantities only
+  if (c.view.contour && (m === 'single' || m === 'smax')){
+    for (let ty = 0; ty < ext.ty; ty++) for (let tx = 0; tx < ext.tx; tx++){
+      const ox = ext.ox + tx*BW, oy = ext.oy + ty*BH;
+      drawSegs(ctx, v, marching(spec.arr, spec.grid, +c.th.inner, ox, oy), '#ffffff', null);
+      drawSegs(ctx, v, marching(spec.arr, spec.grid, +c.th.outer, ox, oy), '#ffffff', [5,3]);
+    }
+  }
+  if (m !== 'single' && c.view.cell && box.periodicX){ const [X0, Y0] = w2s(v, box.x0, box.y1), [X1, Y1] = w2s(v, box.x1, box.y0); ctx.save(); ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.setLineDash([6,4]); ctx.strokeRect(X0, Y0, X1-X0, Y1-Y0); ctx.restore(); }
+  if (m !== 'single' && c.view.centers){
+    const pp = c.runParams || physParams(c); const pts = [];
+    if (pp.scan.mode === 'single') pts.push({x:0, y:0});
+    else { const sc = pp.scan; const n = (ext.x1-ext.x0)/sc.px * (sc.mode==='raster' ? (ext.y1-ext.y0)/sc.py : 1); if (n < 8000) for (let i = Math.ceil(ext.x0/sc.px); i*sc.px <= ext.x1; i++){ if (sc.mode === 'raster'){ for (let j = Math.ceil(ext.y0/sc.py); j*sc.py <= ext.y1; j++) pts.push({x:i*sc.px, y:j*sc.py}); } else pts.push({x:i*sc.px, y:0}); } }
+    ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1d2a3a'; ctx.lineWidth = 1; const rr = clamp(v.s*0.6, 1.5, 3);
+    for (const p of pts){ const [X,Y] = w2s(v, p.x, p.y); ctx.beginPath(); ctx.arc(X, Y, rr, 0, 7); ctx.fill(); ctx.stroke(); } ctx.restore();
+  }
+  if (m === 'single'){
+    const b = resolveBeam(c), D = 2*b.wx; ctx.font = '12px ' + FONT();
+    const lines = [`Single pulse: F0 ${fmt(b.F0)} mJ/cm², D(1/e²) ${fmt(D)}${b.wy!==b.wx?' × '+fmt(2*b.wy):''} µm, Ep ${fmt(b.Ep)} mJ`, `${c.view.contour ? '— ' : ''}width @ inner ${c.th.inner}: ${fmt(E.thresholdWidth(b.F0, D, c.th.inner))} µm   ${c.view.contour ? '- - ' : ''}width @ outer ${c.th.outer}: ${fmt(E.thresholdWidth(b.F0, D, c.th.outer))} µm`];
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(52, 10, Math.max(...lines.map(l=>ctx.measureText(l).width))+16, 42); ctx.fillStyle = '#111'; lines.forEach((l,i) => ctx.fillText(l, 60, 27+i*17));
+  }
+  ctx.restore();
+  drawAxes(ctx, v, W, H);
+  showScale(spec, range, c, forExport ? ctx : null, W, H);
+}
+function showScale(spec, range, c, ctx, W, H){
+  if (spec.kind !== 'cat'){
+    const L = lut(c.view.cmap); const cb = $('#cbarC'); const cctx = cb.getContext('2d'); const im = cctx.createImageData(1, 256);
+    for (let i = 0; i < 256; i++){ const k = (255-i)*3; im.data[i*4]=L[k]; im.data[i*4+1]=L[k+1]; im.data[i*4+2]=L[k+2]; im.data[i*4+3]=255; }
+    cctx.putImageData(im, 0, 0); $('#cbt').textContent = spec.title + (c.view.scale === 'common' ? ' · common' : '');
+    const step = spec.kind === 'count' ? Math.max(1, Math.ceil(niceStep(range[1]-range[0], 6))) : niceStep(range[1]-range[0], 6);
+    const ticks = []; for (let t = Math.ceil(range[0]/step)*step; t <= range[1] + 1e-9; t += step) ticks.push(t);
+    $('#cbl').innerHTML = ticks.map(t => `<div class="tk" style="top:${(100*(1-(t-range[0])/(range[1]-range[0]))).toFixed(2)}%">${fmtTick(t, step)}</div>`).join(''); $('#cbar').hidden = false;
+    if (ctx){ const x = W-80, y0 = 40, hh = Math.min(H-80, 420); ctx.save(); ctx.font = '11px sans-serif'; ctx.fillStyle = '#222'; ctx.fillText(spec.title, x-90, y0-10);
+      for (let i = 0; i < hh; i++){ const k = clamp(Math.round((1-i/hh)*255),0,255)*3; ctx.fillStyle = `rgb(${L[k]},${L[k+1]},${L[k+2]})`; ctx.fillRect(x, y0+i, 16, 1); }
+      ctx.strokeStyle = '#555'; ctx.strokeRect(x, y0, 16, hh); ticks.forEach(t => { const Y = y0 + (1-(t-range[0])/(range[1]-range[0]))*hh; ctx.fillStyle = '#222'; ctx.fillText(fmtTick(t, step), x+21, Y+4); }); ctx.restore(); }
+  } else {
+    const lg = $('#lgd');
+    lg.innerHTML = `<div class="lgh">${esc(spec.title)} · area %</div>` + spec.legend.map(l => `<div class="lgi${ui.selRegion===l.id?' on':''}" data-lid="${l.id}"><span class="sw" style="background:${l.color}"></span><span>${esc(l.label)}</span><span class="v">${l.val.toFixed(2)}</span></div>`).join('');
+    lg.hidden = false;
+    if (ctx){ ctx.save(); ctx.font = '11px sans-serif'; const items = spec.legend.slice(0, 40); const w = 170, x = W - w - 14; ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillRect(x, 14, w, 22 + items.length*15); ctx.strokeStyle = '#999'; ctx.strokeRect(x, 14, w, 22 + items.length*15); ctx.fillStyle = '#222'; ctx.fillText(spec.title + ' · area %', x+8, 29);
+      items.forEach((l,i) => { ctx.fillStyle = l.color; ctx.fillRect(x+8, 36+i*15, 14, 10); ctx.fillStyle = '#222'; ctx.fillText(`${l.label}   ${l.val.toFixed(2)}`, x+28, 45+i*15); }); ctx.restore(); }
+  }
+}
+$('#lgd').addEventListener('click', e => { const it = e.target.closest('[data-lid]'); if (!it) return; const id = +it.dataset.lid; ui.selRegion = ui.selRegion === id ? -1 : id; scheduleDraw(); });
+
+// ---------- interaction ----------
+let drag = null;
+cv.addEventListener('pointerdown', e => { if (!lastDraw) return; cv.setPointerCapture(e.pointerId); drag = {x:e.offsetX, y:e.offsetY, ox:ui.view.ox, oy:ui.view.oy, moved:false}; cv.style.cursor = 'grabbing'; });
+cv.addEventListener('pointermove', e => { if (drag){ const dx = e.offsetX-drag.x, dy = e.offsetY-drag.y; if (Math.abs(dx)+Math.abs(dy) > 3) drag.moved = true; if (drag.moved){ ui.view.ox = drag.ox + dx; ui.view.oy = drag.oy + dy; scheduleDraw(); } return; } hover(e); });
+cv.addEventListener('pointerup', e => { const d = drag; drag = null; cv.style.cursor = 'grab'; if (d && !d.moved) clickAt(e); });
+cv.addEventListener('pointerleave', () => { $('#tip').hidden = true; $('#cursorXY').textContent = ''; });
+cv.addEventListener('wheel', e => { if (!lastDraw) return; e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY*0.0015)); }, {passive:false});
+function zoomAt(X, Y, f){ const v = ui.view; if (!v) return; const [wx, wy] = s2w(v, X, Y); v.s *= f; v.ox = X - v.s*wx; v.oy = Y + v.s*wy; scheduleDraw(); }
+function sampleIdx(box, grid, x, y){
+  const W = box.x1-box.x0, H = box.y1-box.y0; let xm = x, ym = y;
+  if (box.periodicX) xm = box.x0 + (((x-box.x0) % W) + W) % W;
+  if (box.periodicY) ym = box.y0 + (((y-box.y0) % H) + H) % H;
+  const k = Math.floor((xm - grid.x0)/grid.dx), r = Math.floor((ym - grid.y0)/grid.dy);
+  if (k < 0 || r < 0 || k >= grid.nx || r >= grid.ny) return null;
+  return {p: r*grid.nx + k, xm, ym};
+}
+function hover(e){
+  if (!lastDraw) return; const c = C(); const [x, y] = s2w(ui.view, e.offsetX, e.offsetY); const tip = $('#tip');
+  $('#cursorXY').textContent = `x ${fmt(x)} µm, y ${fmt(y)} µm`;
+  if (c.view.map === 'single'){ const b = resolveBeam(c); const f = b.F0*Math.exp(-2*(x*x/(b.wx*b.wx) + y*y/(b.wy*b.wy)));
+    tip.innerHTML = `x ${fmt(x)}, y ${fmt(y)} µm<br>F <b>${fmt(f)}</b> mJ/cm² · ${f >= c.th.inner ? 'in' : f >= c.th.outer ? 'out' : f >= c.th.cut ? 'sub' : 'below cutoff'}`; }
+  else { const r = c.res_; const s = r && sampleIdx(r.box, r.grid, x, y); if (!s){ tip.hidden = true; return; } const p = s.p; const cl = regionStats(c); const g = cl.regions[cl.lab[p]];
+    tip.innerHTML = `x ${fmt(x)}, y ${fmt(y)} µm${(s.xm!==x||s.ym!==y)?` (cell ${fmt(s.xm)}, ${fmt(s.ym)})`:''}<br>F_acc <b>${fmt(r.F[p])}</b> mJ/cm² · max single ${fmt(r.Smax[p])}<br>k_in ${r.Kin[p]} · k_out ${r.Kout[p]} · k_sub ${r.Ksub[p]} · k_total ${r.Kin[p]+r.Kout[p]+r.Ksub[p]}<br>region ${esc(g.label)} — mean ${fmt(g.mean)} mJ/cm², ${g.areaPct.toFixed(2)} %`; }
+  tip.hidden = false; const sr = stage.getBoundingClientRect(); let Lx = e.offsetX + 14, T = e.offsetY + 14; if (Lx + tip.offsetWidth > sr.width - 6) Lx = e.offsetX - tip.offsetWidth - 10; if (T + tip.offsetHeight > sr.height - 6) T = e.offsetY - tip.offsetHeight - 10; tip.style.left = Lx+'px'; tip.style.top = T+'px';
+}
+function clickAt(e){
+  const c = C(); if (!lastDraw || !c.res_ || !(c.view.map === 'region' || c.view.map === 'rmean')) return;
+  const [x, y] = s2w(ui.view, e.offsetX, e.offsetY); const s = sampleIdx(c.res_.box, c.res_.grid, x, y); if (!s) return;
+  const id = regionStats(c).lab[s.p]; ui.selRegion = ui.selRegion === id ? -1 : id; scheduleDraw();
+}
+
+// ---------- plots ----------
+const pc = $('#plot');
+function plotFrame(ctx, box, xr, yr, xlabel, ylabel, yr2, ylabel2){
+  ctx.font = '11px ' + FONT();
+  const X = v => box.x + (v-xr[0])/(xr[1]-xr[0])*box.w, Y = v => box.y + box.h - (v-yr[0])/(yr[1]-yr[0])*box.h;
+  ctx.strokeStyle = '#e6e6e6'; ctx.lineWidth = 1; ctx.fillStyle = '#333';
+  const sx = niceStep(xr[1]-xr[0], Math.max(3, box.w/90)), sy = niceStep(yr[1]-yr[0], Math.max(3, box.h/50));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let t = Math.ceil(xr[0]/sx)*sx; t <= xr[1]+1e-9; t += sx){ const x = X(t); ctx.beginPath(); ctx.moveTo(x, box.y); ctx.lineTo(x, box.y+box.h); ctx.stroke(); ctx.fillText(fmtTick(t, sx), x, box.y+box.h+5); }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let t = Math.ceil(yr[0]/sy)*sy; t <= yr[1]+1e-9; t += sy){ const y = Y(t); ctx.beginPath(); ctx.moveTo(box.x, y); ctx.lineTo(box.x+box.w, y); ctx.stroke(); ctx.fillText(fmtTick(t, sy), box.x-6, y); }
+  let Y2 = null;
+  if (yr2){ Y2 = v => box.y + box.h - (v-yr2[0])/(yr2[1]-yr2[0])*box.h; const s2 = niceStep(yr2[1]-yr2[0], Math.max(3, box.h/50)); ctx.textAlign = 'left'; for (let t = Math.ceil(yr2[0]/s2)*s2; t <= yr2[1]+1e-9; t += s2) ctx.fillText(fmtTick(t, s2), box.x+box.w+6, Y2(t)); }
+  ctx.strokeStyle = '#444'; ctx.strokeRect(box.x, box.y, box.w, box.h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; if (xlabel) ctx.fillText(xlabel, box.x+box.w/2, box.y+box.h+34);
+  ctx.save(); ctx.translate(box.x-50, box.y+box.h/2); ctx.rotate(-Math.PI/2); ctx.fillText(ylabel, 0, 0); ctx.restore();
+  if (ylabel2){ ctx.save(); ctx.translate(box.x+box.w+46, box.y+box.h/2); ctx.rotate(Math.PI/2); ctx.fillText(ylabel2, 0, 0); ctx.restore(); }
+  return {X, Y, Y2};
+}
+function legendBox(ctx, items, xRight, y){
+  ctx.save(); ctx.textAlign = 'left'; ctx.font = '11px ' + FONT(); const w = Math.max(...items.map(i=>ctx.measureText(i.label).width)) + 40;
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fillRect(xRight-w, y, w, 8+items.length*16); ctx.strokeStyle = '#999'; ctx.lineWidth = 1; ctx.strokeRect(xRight-w, y, w, 8+items.length*16);
+  items.forEach((it,i)=>{ ctx.strokeStyle = it.color; ctx.fillStyle = it.color; ctx.lineWidth = 2; ctx.setLineDash(it.dash||[]); if (it.fill) ctx.fillRect(xRight-w+8, y+8+i*16, 18, 9); else { ctx.beginPath(); ctx.moveTo(xRight-w+8, y+13+i*16); ctx.lineTo(xRight-w+26, y+13+i*16); ctx.stroke(); } ctx.setLineDash([]); ctx.fillStyle = '#222'; ctx.textBaseline = 'middle'; ctx.fillText(it.label, xRight-w+32, y+13+i*16); });
+  ctx.restore();
+}
+function plotCanvas(){ const {W, H, dpr} = sizeCanvas(pc, $('#plotWrap')); const ctx = pc.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,W,H); return {ctx, W, H}; }
+function emptyPlot(ctx, W, H, msg){ ctx.fillStyle = '#555'; ctx.font = '13px ' + FONT(); ctx.textAlign = 'center'; ctx.fillText(msg, W/2, H/2); }
+let lastPlot = null;
+function profileData(c, dir, a0, a1, n){
+  const pp = c.runParams || physParams(c); const ev = E.makeEvaluator(pp.beam, pp.scan, pp.th); const xs = [], F = [], S = [];
+  for (let i = 0; i < n; i++){ const t = a0 + (i+0.5)/n*(a1-a0); const o = dir === 'x' ? ev.evalPoint(t, 0) : ev.evalPoint(0, t); xs.push(t); F.push(o.Facc); S.push(o.smax); }
+  return {xs, F, S};
+}
+function drawProfile(){
+  const {ctx, W, H} = plotCanvas(); const c = C(); lastPlot = null;
+  if (!c.res_){ emptyPlot(ctx, W, H, 'Run the case to see sections.'); return; }
+  const r = c.res_, b = r.box, dir = c.view.prof;
+  let a0, a1;
+  if (dir === 'x'){ if (b.periodicX){ const [tx] = tiles(c, b); const ext = extentOf(c, b); a0 = ext.x0; a1 = ext.x0 + Math.max(tx, 3)*(b.x1-b.x0); } else { a0 = b.x0; a1 = b.x1; } }
+  else { if (b.periodicY){ const ext = extentOf(c, b); const [, ty] = tiles(c, b); a0 = ext.y0; a1 = ext.y0 + Math.max(ty, 3)*(b.y1-b.y0); } else { a0 = b.y0; a1 = b.y1; } }
+  const n = 700; const main = profileData(c, dir, a0, a1, n);
+  const others = c.view.cmp ? P.cases.filter(cc => cc !== c && cc.res_ && !isStale(cc)).map(cc => ({c:cc, d:profileData(cc, dir, a0, a1, n)})) : [];
+  const ymax = Math.max(...main.F, ...others.flatMap(o=>o.d.F), +c.th.inner)*1.08;
+  const box = {x:72, y:36, w:W-72-190, h:H-36-60};
+  const {X, Y} = plotFrame(ctx, box, [a0, a1], [0, ymax], `${dir} (µm) — ${dir==='x' ? 'through the pulse row y = 0' : 'through the pulse column x = 0'}`, 'Fluence (mJ/cm²)');
+  ctx.save(); ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
+  [[+c.th.inner,'#c83c3b'],[+c.th.outer,'#e0601f']].forEach(([t,col])=>{ ctx.strokeStyle = col; ctx.setLineDash([5,4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(box.x, Y(t)); ctx.lineTo(box.x+box.w, Y(t)); ctx.stroke(); });
+  ctx.setLineDash([]);
+  const line = (xs, arr, col, w, dash) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash||[]); ctx.beginPath(); arr.forEach((v,i)=>{ const x = X(xs[i]), y = Y(v); i ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }); ctx.stroke(); ctx.setLineDash([]); };
+  others.forEach((o, i) => line(o.d.xs, o.d.F, catColor(i+1), 1.6));
+  line(main.xs, main.F, '#1f63b5', 2.2); line(main.xs, main.S, '#2e8b3a', 1.3, [6,3]);
+  ctx.restore();
+  const items = [{label:`F_acc — ${c.name}`, color:'#1f63b5'}, ...others.map((o,i)=>({label:`F_acc — ${o.c.name}`, color:catColor(i+1)})), {label:'Max single-pulse F', color:'#2e8b3a', dash:[6,3]}, {label:`Inner ${c.th.inner} (single-pulse)`, color:'#c83c3b', dash:[5,4]}, {label:`Outer ${c.th.outer} (single-pulse)`, color:'#e0601f', dash:[5,4]}];
+  legendBox(ctx, items, W-8, 36);
+  if (c.view.cmp && !others.length){ ctx.fillStyle = '#8a5a00'; ctx.font = '11px ' + FONT(); ctx.textAlign = 'left'; ctx.fillText('No other solved, up-to-date case to compare.', box.x, 24); }
+  if (isStale(c)){ ctx.fillStyle = '#8a5a00'; ctx.font = '11px ' + FONT(); ctx.textAlign = 'right'; ctx.fillText(`${c.name}: earlier inputs (run at ${c.snap.time.slice(16,24)})`, box.x+box.w, 24); }
+  lastPlot = {kind:'profile', box, main, dir};
+}
+
+// ---------- sweep ----------
+async function runSweep(){
+  const c = C(); if (running){ status('Busy — wait for the current job or press Stop.'); return; } const s = P.sweep;
+  const chk = checkInputs(c); if (chk.err.length){ chk.err.forEach(e=>log(e,'e')); status('Sweep: fix the case inputs first'); showMTab('msg'); return; }
+  const sErr = [];
+  if (!(fin(s.from) && s.from > 0)) sErr.push('Sweep start N must be a positive number.');
+  if (!(fin(s.to) && s.to > 0)) sErr.push('Sweep end N must be a positive number.');
+  if (fin(s.from) && fin(s.to) && !(s.to > s.from)) sErr.push('Sweep end N must be larger than the start.');
+  if (!(Number.isInteger(s.steps) && s.steps >= 2 && s.steps <= 40)) sErr.push('Sweep steps must be a whole number from 2 to 40.');
+  if (![0.5, 0.7, 1].includes(+s.res)) sErr.push('Sweep resolution must be 0.5×, 0.7× or 1×.');
+  if (sErr.length){ sErr.forEach(e=>log(e,'e')); status('Sweep: ' + sErr[0]); showMTab('msg'); return; }
+  const base = physParams(c); if (base.scan.mode === 'single'){ log('Sweep needs a line or raster scan.', 'e'); return; }
+  const axis = base.scan.mode === 'raster' ? s.axis : 'x';
+  const steps = s.steps, list = []; let stopNote = '';
+  for (let i = 0; i < steps; i++){
+    const N = s.from + (s.to - s.from)*i/(steps-1);
+    const sc = {...base.scan}; if (axis === 'x') sc.px = chk.scan.Dx/N; else sc.py = chk.scan.Dy/N;
+    const est = E.estimate(base.beam, sc, base.th, s.res); if (est.ops > 2e10){ stopNote = `stopped before N = ${fmt(N)} (~${fmt(est.ops/1.2e8,0)} s for that point alone)`; log(`Sweep ${stopNote}.`, 'w'); break; }
+    list.push({val:N, params:{...base, scan:sc, res:s.res}});
+  }
+  const sweepKey = JSON.stringify({p:physParams(c), sw:P.sweep}); const snap = snapOf(c); const sweepSet = {...P.sweep, axis};
+  if (!list.length){ log('The sweep range gives no valid points.', 'e'); return; }
+  setRunning(true); const t0 = performance.now(); status(`Sweep: ${list.length} points…`, true);
+  try {
+    const {res} = await runJob({cmd:'sweep', list}, p => setProg('sweep', `${c.name} · sweep`, p));
+    setProg('sweep', `${c.name} · sweep`, 1);
+    const fixed = base.scan.mode === 'raster' ? (axis === 'x' ? `py ${fmt(base.scan.py)} µm fixed` : `px ${fmt(base.scan.px)} µm fixed`) : `line y ±${fmt(base.scan.lineYh)} µm`;
+    const reqTxt = `requested ${fmt(s.from)} → ${fmt(s.to)} in ${s.steps} steps`;
+    P.sweepRes = {caseId:c.id, caseName:c.name, key:sweepKey, snap, set:sweepSet, axis, label: axis === 'x' ? 'Nx' : 'Ny', rows:res, stopNote,
+      desc:`${c.name}: ${axis === 'x' ? 'Nx' : 'Ny'} ${fmt(list[0].val)} → ${fmt(list[list.length-1].val)} computed, ${res.length} points${stopNote ? ` (${reqTxt}; ${stopNote})` : ''}, ${fixed}, D_ref ${fmt(axis==='x'?chk.scan.Dx:chk.scan.Dy)} µm.`};
+    log(`Sweep done in ${((performance.now()-t0)/1000).toFixed(1)} s (${res.length} points).`, 'ok'); status('Sweep done');
+    sweepTable(); showGTab('sweep'); renderSettings();
+  } catch(e){ if (e !== 'Stopped') log('Sweep failed: ' + e, 'e'); }
+  setRunning(false);
+}
+function sweepStale(){
+  const sr = P.sweepRes; if (!sr) return '';
+  const c = P.cases.find(x => x.id === sr.caseId); if (!c) return `${sr.caseName} was closed`;
+  if (JSON.stringify({p:physParams(c), sw:P.sweep}) !== sr.key){ return JSON.stringify(P.sweep) !== JSON.stringify(JSON.parse(sr.key).sw) ? 'sweep settings changed' : `inputs of ${c.name} changed`; }
+  return '';
+}
+function sweepClasses(sr){
+  const keys = new Map(); sr.rows.forEach(r => r.classes.forEach(k => { if (!keys.has(k.key)) keys.set(k.key, {key:k.key, label:k.label, sort:k.sort}); }));
+  return [...keys.values()].sort((a,b) => (a.sort[0]-b.sort[0]) || (a.sort[1]-b.sort[1]));
+}
+function sweepTable(){
+  const sr = P.sweepRes; if (!sr) return; const cls = sweepClasses(sr);
+  $('#dtab').innerHTML = `<tr><th>${sr.label}</th><th>px (µm)</th><th>py (µm)</th><th>mean F_acc</th><th>CV %</th>${cls.map(k=>`<th>${esc(k.label)} %</th>`).join('')}</tr>` +
+    sr.rows.map(r => `<tr><td>${fmt(r.val)}</td><td>${fmt(r.px)}</td><td>${r.py ? fmt(r.py) : '–'}</td><td>${fmt(r.mean)}</td><td>${fmt(r.CV,2)}</td>${cls.map(k=>{ const m = r.classes.find(x=>x.key===k.key); return `<td>${m?fmt(m.areaPct,2):'0'}</td>`; }).join('')}</tr>`).join('');
+}
+function drawSweep(){
+  const {ctx, W, H} = plotCanvas(); const sr = P.sweepRes; lastPlot = null;
+  if (!sr){ emptyPlot(ctx, W, H, 'No sweep yet — open N-Sweep, set the range and press Run Sweep.'); return; }
+  const cls = sweepClasses(sr); const xs = sr.rows.map(r=>r.val); const xr = [Math.min(...xs), Math.max(...xs)]; if (xr[0] === xr[1]) xr[1] += 1;
+  const avail = H-36-80, h1 = avail*0.58, h2 = avail*0.42-30;
+  const box1 = {x:72, y:30, w:W-72-190, h:h1}, box2 = {x:72, y:30+h1+44, w:W-72-190, h:Math.max(60,h2)};
+  const f1 = plotFrame(ctx, box1, xr, [0, 100], '', 'Area fraction (%)');
+  const colors = cls.map((k,i) => (k.sort[0] === 0 && k.sort[1] === 0) ? '#dfe4ea' : catColor(i));
+  let lower = xs.map(()=>0);
+  cls.forEach((k, ci) => {
+    const upper = sr.rows.map((r,i) => { const m = r.classes.find(x=>x.key===k.key); return lower[i] + (m ? m.areaPct : 0); });
+    ctx.fillStyle = colors[ci]; ctx.beginPath(); xs.forEach((x,i)=>{ const X = f1.X(x), Y = f1.Y(upper[i]); i ? ctx.lineTo(X,Y) : ctx.moveTo(X,Y); }); for (let i = xs.length-1; i >= 0; i--) ctx.lineTo(f1.X(xs[i]), f1.Y(lower[i])); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 0.8; ctx.stroke(); lower = upper;
+  });
+  ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.strokeRect(box1.x, box1.y, box1.w, box1.h);
+  legendBox(ctx, cls.map((k,i)=>({label:k.label, color:colors[i], fill:true})).reverse().slice(0, 26), W-8, 30);
+  const means = sr.rows.map(r=>r.mean), cvs = sr.rows.map(r=>r.CV);
+  const f2 = plotFrame(ctx, box2, xr, [0, Math.max(...means)*1.1 || 1], sr.label + ' = D_ref / pitch', 'Mean F_acc (mJ/cm²)', [0, Math.max(5, Math.max(...cvs.filter(fin))*1.15)], 'CV (%)');
+  ctx.strokeStyle = '#1f63b5'; ctx.lineWidth = 2; ctx.beginPath(); xs.forEach((x,i)=>{ i ? ctx.lineTo(f2.X(x), f2.Y(means[i])) : ctx.moveTo(f2.X(x), f2.Y(means[i])); }); ctx.stroke();
+  ctx.strokeStyle = '#c0398f'; ctx.setLineDash([5,4]); ctx.beginPath(); xs.forEach((x,i)=>{ i ? ctx.lineTo(f2.X(x), f2.Y2(cvs[i])) : ctx.moveTo(f2.X(x), f2.Y2(cvs[i])); }); ctx.stroke(); ctx.setLineDash([]);
+  xs.forEach((x,i) => { ctx.fillStyle = '#1f63b5'; ctx.beginPath(); ctx.arc(f2.X(x), f2.Y(means[i]), 2.5, 0, 7); ctx.fill(); });
+  legendBox(ctx, [{label:'Mean F_acc (left)', color:'#1f63b5'},{label:'CV % (right)', color:'#c0398f', dash:[5,4]}], box2.x + 170, box2.y + 6);
+  ctx.fillStyle = sweepStale() ? '#8a5a00' : '#333'; ctx.font = '12px ' + FONT(); ctx.textAlign = 'left'; ctx.fillText((sweepStale() ? '[earlier conditions] ' : '') + sr.desc, box1.x, 18);
+  lastPlot = {kind:'sweep', f1, xs, box:box1, sr};
+}
+pc.addEventListener('pointermove', e => {
+  const tip = $('#ptip'); if (!lastPlot){ tip.hidden = true; return; }
+  const x = e.offsetX, b = lastPlot.box; if (x < b.x || x > b.x+b.w){ tip.hidden = true; return; }
+  if (lastPlot.kind === 'profile'){ const d = lastPlot.main; const i = clamp(Math.round((x-b.x)/b.w*(d.xs.length-1)),0,d.xs.length-1); tip.innerHTML = `${lastPlot.dir} ${fmt(d.xs[i])} µm<br>F_acc ${fmt(d.F[i])} · max single ${fmt(d.S[i])} mJ/cm²`; }
+  else { const sr = lastPlot.sr; let bi = 0, bd = Infinity; lastPlot.xs.forEach((v,i)=>{ const dd = Math.abs(lastPlot.f1.X(v)-x); if (dd < bd){ bd = dd; bi = i; } }); const r = sr.rows[bi];
+    tip.innerHTML = `${sr.label} = ${fmt(r.val)} (px ${fmt(r.px)}${r.py ? ', py '+fmt(r.py) : ''} µm)<br>mean ${fmt(r.mean)} mJ/cm² · CV ${fmt(r.CV,2)} %<br>` + r.classes.filter(k=>k.areaPct>0.05).sort((a,b)=>b.areaPct-a.areaPct).slice(0,12).map(k=>`${esc(k.label)}: ${k.areaPct.toFixed(2)} %`).join('<br>'); }
+  tip.hidden = false; tip.style.left = Math.min(x+14, pc.clientWidth - tip.offsetWidth - 4)+'px'; tip.style.top = (e.offsetY+14)+'px';
+});
+pc.addEventListener('pointerleave', () => $('#ptip').hidden = true);
+
+// ---------- 3D ----------
+let plotlyState = 'none', p3dKey = null;
+function loadPlotly(){
+  if (plotlyState === 'ok') return Promise.resolve(true);
+  if (plotlyState === 'loading') return new Promise(r => { const t = setInterval(()=>{ if (plotlyState !== 'loading'){ clearInterval(t); r(plotlyState==='ok'); } }, 100); });
+  plotlyState = 'loading';
+  const urls = ['https://cdn.plot.ly/plotly-gl3d-2.35.2.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js'];
+  return new Promise(resolve => { const tryU = i => { if (i >= urls.length){ plotlyState = 'fail'; resolve(false); return; } const s = document.createElement('script'); s.src = urls[i]; s.onload = () => { plotlyState = window.Plotly ? 'ok' : 'fail'; resolve(!!window.Plotly); }; s.onerror = () => tryU(i+1); document.head.appendChild(s); }; tryU(0); });
+}
+async function draw3D(){
+  const c = C(), host = $('#p3d'), m = c.view.map3;
+  const spec = mapArray(c, m);
+  if (!spec){ host.innerHTML = '<div class="empty"><div><b>No result yet</b>Run the case to see the surface.</div></div>'; p3dKey = null; return; }
+  const range = colourRange(c, m, spec);
+  const key = [c.id, c.resKey, isStale(c), m, c.view.cmap, range.join(','), m === 'single' ? JSON.stringify([c.beam]) : '', JSON.stringify(tiles(c, spec.box))].join('|');
+  if (p3dKey === key && host.querySelector('.js-plotly-plot')){ if (window.Plotly) Plotly.Plots.resize(host); return; }
+  host.innerHTML = '<div class="empty"><div><b>Loading 3D…</b>Plotly.js</div></div>';
+  const ok = await loadPlotly();
+  if (!ok){ host.innerHTML = '<div class="empty"><div><b>3D library unavailable</b>Plotly.js could not load here. The 2D map and profiles still work.</div></div>'; return; }
+  const g = spec.grid, box = spec.box; const [tx, ty] = tiles(c, box);
+  const TX = box.periodicX ? Math.min(tx, 6) : 1, TY = box.periodicY ? Math.min(ty, 6) : 1;
+  const NX = g.nx*TX, NY = g.ny*TY, sx = Math.max(1, Math.ceil(NX/170)), sy = Math.max(1, Math.ceil(NY/170));
+  const xs = [], ys = [], z = [];
+  for (let i = 0; i < NX; i += sx) xs.push(box.x0 + (i+0.5)*g.dx);
+  for (let j = 0; j < NY; j += sy){ ys.push(box.y0 + (j+0.5)*g.dy); const row = []; for (let i = 0; i < NX; i += sx) row.push(spec.arr[(j % g.ny)*g.nx + (i % g.nx)]); z.push(row); }
+  const cs = [...Array(11)].map((_,k)=>[k/10, rgbStr(cmapRGB(c.view.cmap, k/10))]);
+  const span = Math.max(xs[xs.length-1]-xs[0], ys[ys.length-1]-ys[0]) || 1;
+  host.innerHTML = '';
+  const zmax = arrRange(spec.arr)[1];
+  Plotly.newPlot(host, [{type:'surface', x:xs, y:ys, z, cmin:range[0], cmax:range[1], colorscale:cs, colorbar:{title:{text:'mJ/cm²', side:'right'}, len:0.7}}],
+    {margin:{l:0,r:0,t:30,b:0}, title:{text:`${c.name} — ${MAP3.find(x=>x[0]===m)[1]}. Z is fluence, not surface height.${range[1] < zmax ? ' Colour saturates above ' + fmt(range[1]) + '.' : ''}${m !== 'single' && isStale(c) ? ' (earlier inputs)' : ''}`, font:{size:12}},
+     scene:{xaxis:{title:'x (µm)'}, yaxis:{title:'y (µm)'}, zaxis:{title:'mJ/cm²', range:[0, Math.max(zmax, range[0]) * 1.03 || 1]}, aspectmode:'manual', aspectratio:{x:(xs[xs.length-1]-xs[0])/span||1, y:(ys[ys.length-1]-ys[0])/span||1, z:0.6}}, font:{family:FONT(), size:11}},
+    {displaylogo:false, responsive:true});
+  p3dKey = key;
+}
+
+// ---------- region table ----------
+function drawTable(){
+  const c = C(), w = $('#tblWrap');
+  if (!c.res_){ w.innerHTML = '<div class="empty"><div><b>No result yet</b>Run the case to see the region table.</div></div>'; return; }
+  const cl = regionStats(c), r = c.res_, u = cl.u, sn = c.snap;
+  const dims = rr => `${fmt(rr.box.x1-rr.box.x0)} × ${fmt(rr.box.y1-rr.box.y0)} µm`;
+  const diff = P.cases.filter(o => o !== c && o.res_ && (Math.abs((o.res_.box.x1-o.res_.box.x0)-(r.box.x1-r.box.x0)) > 1e-6 || Math.abs((o.res_.box.y1-o.res_.box.y0)-(r.box.y1-r.box.y0)) > 1e-6));
+  w.innerHTML = `<h4>Region table — ${esc(c.name)}${isStale(c) ? ' <span class="badge Warning">earlier inputs</span>' : ''}</h4>
+    <div class="tnote">Run at ${esc(sn.time.slice(0,24))}: F0 ${fmt(sn.F0)} mJ/cm², D ${fmt(2*sn.wx)}${sn.wy!==sn.wx?' × '+fmt(2*sn.wy):''} µm, ${sn.mode}${sn.mode!=='single' ? `, px ${fmt(sn.px)} µm (Nx ${fmt(sn.Nx)})` : ''}${sn.mode==='raster' ? `, py ${fmt(sn.py)} µm (Ny ${fmt(sn.Ny)})` : ''}${sn.mode==='line' ? `, y ±${fmt(sn.lineYh)} µm (${sn.lineAuto?'auto':'manual'})` : ''}, thresholds ${sn.th.inner} / ${sn.th.outer} / ${sn.th.cut}.</div>
+    ${diff.length ? `<div class="tnote" style="color:#8a5a00">Calculation area differs from ${diff.map(o => `${esc(o.name)} (${dims(o.res_)})`).join(', ')} — area % is not directly comparable between these cases.</div>` : ''}
+    <div class="tnote">${r.box.periodicX ? 'Steady-state cell' : 'Single-shot area'} ${dims(r)} = ${fmt((r.box.x1-r.box.x0)*(r.box.y1-r.box.y0))} µm², grid ${r.grid.nx} × ${r.grid.ny}. Area % uses the whole calculation area (sum ${cl.sumPct.toFixed(4)} %). Region mean = E_R / A_R. Click a row to highlight it on the Region map.</div>
+    <table><thead><tr><th>(k_in, k_out)</th><th>Area (µm²)</th><th>Area %</th><th>Mean F_acc</th><th>Min</th><th>Max</th><th>Energy E_R (mJ)</th></tr></thead><tbody>
+    ${cl.order.map(id => { const g = cl.regions[id]; return `<tr data-rid="${id}" class="${ui.selRegion===id?'sel':''}"><td><span class="sw" style="background:${cl.colorOf[id]}"></span>${esc(g.label)}</td><td>${fmt(g.area)}</td><td>${g.areaPct.toFixed(2)}</td><td>${fmt(g.mean)}</td><td>${fmt(g.min)}</td><td>${fmt(g.max)}</td><td>${g.energy.toExponential(4)}</td></tr>`; }).join('')}
+    </tbody></table>
+    <h4>Whole calculation area</h4>
+    <table><tr><th>Mean F_acc (mJ/cm²)</th><th>CV = 100·σ/mean (%)</th></tr><tr><td style="text-align:right">${fmt(u.mean)}</td><td>${u.mean > 0 ? fmt(u.CV, 3) : 'N/A'}</td></tr></table>
+    <h4>Checks</h4>
+    <table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>${[...(c.checks||[]), ...(c.conv||[])].map(k=>`<tr><td>${esc(k.name)}</td><td>${badge(k.status)}</td><td style="text-align:left">${esc(k.detail||'')}</td></tr>`).join('')}</table>
+    ${c.conv ? '' : '<div class="tnote">Grid convergence not checked yet — Scan → Check grid convergence.</div>'}`;
+}
+$('#tblWrap').addEventListener('click', e => { const tr = e.target.closest('[data-rid]'); if (!tr) return; const id = +tr.dataset.rid; ui.selRegion = ui.selRegion === id ? -1 : id; drawTable(); });
+
+// ---------- save / open / export ----------
+const SAVE_KEYS = ['name','beam','scan','res','th','view'];
+function projectJSON(){
+  return JSON.stringify({app:'Fluence Atlas', demo:true, format:2, appVersion:APP_VERSION, engineVersion:E.ENGINE_VERSION, saved:new Date().toString(),
+    note:'Case conditions only. Results are recomputed with Run.',
+    project:{name:P.name, active:P.active, sweep:P.sweep, cases:P.cases.map(c => Object.fromEntries(SAVE_KEYS.map(k=>[k, c[k]])))}}, null, 1);
+}
+function parseProject(text){
+  const j = JSON.parse(text); if (!j || j.app !== 'Fluence Atlas' || !j.project) throw new Error('Not a Fluence Atlas conditions file.');
+  const p = newProject(), q = j.project; p.name = String(q.name || 'Untitled');
+  p.cases = (q.cases || []).map((s, i) => { const d = defCase(i+1); SAVE_KEYS.forEach(k => { if (s[k] === undefined) return; d[k] = (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k])) ? {...d[k], ...s[k]} : s[k]; });
+    if (!['direct','energy','fit'].includes(d.beam.mode)) d.beam.mode = 'direct';
+    if (!['single','line','raster'].includes(d.scan.mode)) d.scan.mode = 'line';
+    if (!['e2','outer','custom'].includes(d.scan.dref)) d.scan.dref = 'e2';
+    if (!MAPOPTS.some(m=>m[0]===d.view.map)) d.view.map = 'acc';
+    if (!Array.isArray(d.beam.widths) || !d.beam.widths.length) d.beam.widths = defCase(1).beam.widths;
+    return d; });
+  if (!p.cases.length) p.cases = [defCase(1)];
+  p.active = clamp(q.active|0, 0, p.cases.length-1); if (q.sweep) p.sweep = {...p.sweep, ...q.sweep};
+  p.from = {app:j.appVersion, engine:j.engineVersion};
+  return p;
+}
+let dlNS = null; const dlReady = (async () => { try { if (window.claude && window.claude.use) dlNS = await window.claude.use('downloads'); } catch(e){ dlNS = null; } })();
+async function saveFile(name, data, mime){
+  const blob = data instanceof Blob ? data : new Blob([data], {type: mime || 'text/plain'});
+  if (dlNS){ try { await dlNS.save({filename:name, data:blob}); log(`Saved ${name}.`, 'ok'); return; } catch(e){ log(`${name} was not saved (${e && (e.code || e.message) || 'declined'}).`, 'w'); return; } }
+  if (typeof data === 'string') showDialog(`Save ${esc(name)}`, `<p>Downloads are not available in this view. Copy the text and save it as <b>${esc(name)}</b>.</p><textarea readonly>${esc(data.length > 400000 ? data.slice(0,400000) + '\n… (preview truncated; Copy copies everything)' : data)}</textarea>`, [{label:'Copy', primary:true, fn: async () => { try { await navigator.clipboard.writeText(data); log(`${name} copied to the clipboard.`, 'ok'); } catch(e){ log('The clipboard refused the text.', 'w'); } }}]);
+  else { try { await navigator.clipboard.write([new ClipboardItem({[blob.type]: blob})]); log(`Downloads are not available here — ${name} was copied to the clipboard instead.`, 'w'); } catch(e){ log(`${name} cannot be saved in this view.`, 'e'); } }
+}
+function showDialog(title, body, buttons){
+  const m = $('#modal'); m.innerHTML = `<div class="modal-back"><div class="dlg" role="dialog" aria-label="${esc(title)}"><div class="dlg-h">${title}</div><div class="dlg-b">${body}</div><div class="dlg-f">${(buttons||[]).map((b,i)=>`<button class="btn${b.primary?' go':''}" data-dlg="${i}">${esc(b.label)}</button>`).join('')}<button class="btn" data-dlg="x">Close</button></div></div></div>`;
+  m.onclick = async e => { if (e.target.classList.contains('modal-back')){ m.innerHTML = ''; return; } const b = e.target.closest('[data-dlg]'); if (!b) return; if (b.dataset.dlg === 'x'){ m.innerHTML = ''; return; } await buttons[+b.dataset.dlg].fn(); m.innerHTML = ''; };
+}
+const fileName = (base, ext) => (base || 'fluence-atlas').replace(/[^A-Za-z0-9 ._-]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) + ext;
+const saveProject = () => saveFile(fileName(P.name + ' conditions', '.json'), projectJSON(), 'application/json');
+function openProject(){ $('#fileIn').value = ''; $('#fileIn').click(); }
+$('#fileIn').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { P = parseProject(await f.text()); caseNo = P.cases.length; ui.node = 'beam'; ui.view = null; log(`Opened "${P.name}" (${P.cases.length} case${P.cases.length>1?'s':''}, saved with app ${P.from.app}). Press Run to compute.`, 'ok'); renderAll(); autosave(); } catch(err){ log('Open failed: ' + err.message, 'e'); } });
+let asT = 0; function autosave(){ clearTimeout(asT); asT = setTimeout(() => { try { localStorage.setItem('fluenceAtlas.conditions.v2', projectJSON()); } catch(e){} }, 600); }
+const csvCell = v => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+function metaCSV(sn, area){
+  // sn: conditions snapshot (run-time for results, current for the single-pulse map); area: {label, box, grid} of the exported data
+  const rows = [['# Fluence Atlas (demo version, work in progress)', APP_VERSION, 'engine', E.ENGINE_VERSION], ['# case', sn.name], ['# conditions from', sn.source], ['# units', 'um, mJ/cm2, mJ'],
+    ['# F0 (mJ/cm2)', sn.F0], ['# D 1/e2 x (um)', 2*sn.wx], ['# D 1/e2 y (um)', 2*sn.wy], ['# Ep (mJ)', sn.Ep], ['# beam input', sn.beamMode],
+    ['# thresholds inner/outer/cutoff (mJ/cm2)', sn.th.inner, sn.th.outer, sn.th.cut]];
+  if (sn.mode !== 'single' && !area.singleOnly) rows.push(['# scan mode', sn.mode], ['# px (um)', sn.px], ['# py (um)', sn.mode === 'raster' ? sn.py : ''], ['# D_ref', sn.dref, sn.Dx, sn.mode === 'raster' ? sn.Dy : ''], ['# Nx', sn.Nx], ['# Ny', sn.mode === 'raster' ? sn.Ny : ''],
+    ['# resolution factor', sn.res]);
+  rows.push(['# area', area.label], ['# area x0,x1,y0,y1 (um)', area.box.x0, area.box.x1, area.box.y0, area.box.y1], ['# grid nx,ny,dx,dy (um)', area.grid.nx, area.grid.ny, area.grid.dx, area.grid.dy]);
+  if (!area.singleOnly) rows.push(['# region', '(k_in, k_out) per pulse: in F>=inner, out outer<=F<inner; area % over the whole area']);
+  return rows.map(x => x.map(csvCell).join(',')).join('\n');
+}
+function areaLabel(sn){ return sn.mode === 'single' ? 'single-shot finite area' : sn.mode === 'line' ? `steady-state cell: x one pitch, y +/-${+sn.lineYh.toPrecision(6)} um (${sn.lineAuto ? 'auto' : 'manual'})` : 'steady-state cell px x py'; }
+function blockStale(c, what){
+  if (c.res_ && isStale(c)){ log(`${what} not saved: inputs changed after the last run, so the result no longer matches them. Press Run, then export again.`, 'e'); status(`${what}: run again first`); showMTab('msg'); return true; }
+  return false;
+}
+async function exMap(){
+  const c = C(), m = c.view.map; const spec = mapArray(c, m); if (!spec){ log('Run the case first.', 'w'); return; }
+  if (m !== 'single' && blockStale(c, 'Map CSV')) return;
+  const meta = m === 'single' ? metaCSV({...snapOf(c), source:'current inputs (single pulse map, not a run)'}, {label:'single-pulse map area', box:spec.box, grid:spec.grid, singleOnly:true})
+    : metaCSV({...c.snap, source:'run at ' + c.snap.time}, {label:areaLabel(c.snap), box:spec.box, grid:spec.grid});
+  const g = spec.grid; const L = [meta, `# map ${m} — ${spec.title}; rows = y (top to bottom), columns = x; cell-centred${m==='region' ? '; value = region id, labels in Results CSV' : ''}`];
+  L.push(['y \\ x', ...Array.from({length:g.nx}, (_,i) => (g.x0+(i+0.5)*g.dx).toFixed(4))].join(','));
+  for (let r = g.ny-1; r >= 0; r--){ const row = [(g.y0+(r+0.5)*g.dy).toFixed(4)]; for (let k = 0; k < g.nx; k++){ const v = spec.arr[r*g.nx+k]; row.push(Number.isInteger(v) ? v : +v.toPrecision(8)); } L.push(row.join(',')); }
+  await saveFile(fileName(`${c.name} ${m}`, '.csv'), L.join('\n'), 'text/csv');
+}
+async function exTable(){
+  const c = C(); if (!c.res_){ log('Run the case first.', 'w'); return; }
+  if (blockStale(c, 'Results CSV')) return;
+  const cl = regionStats(c), u = cl.u;
+  const L = [metaCSV({...c.snap, source:'run at ' + c.snap.time}, {label:areaLabel(c.snap), box:c.res_.box, grid:c.res_.grid}), '', '# region table', 'region_id,k_in,k_out,area_um2,area_pct,mean_Facc_mJcm2,min,max,energy_mJ'];
+  cl.order.forEach(id => { const g = cl.regions[id]; L.push([id, g.kin, g.kout, g.area.toPrecision(8), g.areaPct.toPrecision(8), g.mean.toPrecision(8), g.min.toPrecision(8), g.max.toPrecision(8), g.energy.toPrecision(8)].join(',')); });
+  L.push('', '# whole area', 'mean_Facc,CV_pct', [u.mean.toPrecision(8), u.mean > 0 ? u.CV.toPrecision(6) : 'N/A'].join(','));
+  L.push('', '# checks', 'check,status,detail'); [...(c.checks||[]), ...(c.conv||[])].forEach(k => L.push([csvCell(k.name), k.status, csvCell(k.detail||'')].join(',')));
+  await saveFile(fileName(`${c.name} results`, '.csv'), L.join('\n'), 'text/csv');
+}
+async function exSweep(){
+  const sr = P.sweepRes; if (!sr){ log('No sweep yet.', 'w'); return; } const cls = sweepClasses(sr);
+  const sn = sr.snap, st = sweepStale();
+  const L = [`# Fluence Atlas sweep (demo version, work in progress) — ${sr.desc}`, ['# app', APP_VERSION, 'engine', E.ENGINE_VERSION].join(','), `# conditions from sweep run at ${sn.time}`, '# units: um, mJ/cm2, mJ',
+    ['# F0 (mJ/cm2)', sn.F0].join(','), ['# D 1/e2 x,y (um)', 2*sn.wx, 2*sn.wy].join(','), ['# Ep (mJ)', sn.Ep].join(','), ['# thresholds inner/outer/cutoff (mJ/cm2)', sn.th.inner, sn.th.outer, sn.th.cut].join(','),
+    ['# scan mode', sn.mode].join(','), ['# D_ref', sn.dref, sn.Dx, sn.mode === 'raster' ? sn.Dy : ''].join(','), ['# fixed axis', sr.axis === 'x' ? (sn.mode === 'raster' ? `py ${sn.py} um` : `line y +/-${+sn.lineYh.toPrecision(6)} um`) : `px ${sn.px} um`].join(','),
+    ['# sweep', sr.label, 'from', sr.set.from, 'to', sr.set.to, 'steps', sr.set.steps, 'res', sr.set.res].join(','), ...(sr.stopNote ? [`# ${sr.stopNote}`] : []), ...(st ? [`# NOTE: earlier result — ${st} since this sweep ran`] : []),
+    '# area % per (k_in, k_out) region over the whole steady-state cell', [sr.label, 'px_um', 'py_um', 'mean_Facc', 'CV_pct', ...cls.map(k=>csvCell(k.label + ' %'))].join(',')];
+  sr.rows.forEach(r => L.push([r.val, r.px, r.py || '', r.mean, r.CV, ...cls.map(k => { const m = r.classes.find(x=>x.key===k.key); return m ? m.areaPct : 0; })].map(v => typeof v === 'number' ? +v.toPrecision(8) : v).join(',')));
+  await saveFile(fileName('sweep ' + sr.caseName, '.csv'), L.join('\n'), 'text/csv');
+}
+async function viewBlob(){
+  if (ui.gtab === '3d'){ if (window.Plotly && $('#p3d .js-plotly-plot')){ const url = await Plotly.toImage($('#p3d'), {format:'png', scale:2}); return await (await fetch(url)).blob(); } return null; }
+  if (ui.gtab === 'table') return null;
+  const scale = 2, host = ui.gtab === 'map' ? stage : $('#plotWrap'), rc = host.getBoundingClientRect();
+  const out = document.createElement('canvas'); out.width = Math.round(rc.width*scale); out.height = Math.round(rc.height*scale);
+  const ctx = out.getContext('2d'); ctx.setTransform(scale,0,0,scale,0,0);
+  if (ui.gtab === 'map'){ draw2D(ctx, rc.width, rc.height, true); } else ctx.drawImage(pc, 0, 0, rc.width, rc.height);
+  return await new Promise(r => out.toBlob(r, 'image/png'));
+}
+async function exPng(){ const b = await viewBlob(); if (!b){ log('This view has no image export — use Results CSV.', 'w'); return; } await saveFile(fileName(`${C().name} ${ui.gtab === 'map' ? C().view.map : ui.gtab}`, '.png'), b, 'image/png'); }
+async function copyImg(){ const b = await viewBlob(); if (!b){ log('Nothing to copy in this view.', 'w'); return; } try { await navigator.clipboard.write([new ClipboardItem({'image/png': b})]); log('Image copied to the clipboard.', 'ok'); } catch(e){ log('The clipboard refused the image.', 'w'); } }
+
+// ---------- cases ----------
+function newCase(){ caseNo = Math.max(caseNo, P.cases.length) + 1; P.cases.push(defCase(caseNo)); selectCase(P.cases.length-1); log(`Created ${C().name}.`); autosave(); }
+function dupCase(){ const c = C(); const d = JSON.parse(JSON.stringify(Object.fromEntries(SAVE_KEYS.map(k=>[k, c[k]])))); const n = {...defCase(0), ...d, id: Math.random().toString(36).slice(2,9), name: c.name + ' copy'}; P.cases.splice(P.active+1, 0, n); selectCase(P.active+1); log(`Duplicated as ${n.name}.`); autosave(); }
+function closeCase(i){ if (P.cases.length === 1){ log('Keep at least one case.', 'w'); return; } const n = P.cases[i].name; P.cases.splice(i, 1); if (P.active > i || P.active >= P.cases.length) P.active = Math.max(0, P.active-1); log(`Closed ${n}.`); selectCase(P.active); autosave(); }
+
+// ---------- actions ----------
+const ACTS = {
+  run: runCase, stop: stopAll, newCase, dupCase, closeCase: () => closeCase(P.active), saveProject, openProject,
+  runSweep, exMap, exTable, exSweep, exPng, copyImg, checkConv: () => convergence(),
+  addWidth: () => { C().beam.widths.push({T:200, W:80}); afterChange(true); },
+  zin: () => { const r = stage.getBoundingClientRect(); zoomAt(r.width/2, r.height/2, 1.25); },
+  zout: () => { const r = stage.getBoundingClientRect(); zoomAt(r.width/2, r.height/2, 0.8); },
+  fit: () => { ui.view = null; scheduleDraw(); },
+  resetLayout: () => { const w = $('#work'), r = $('.right'); ['--tw','--sw'].forEach(k => w.style.removeProperty(k)); r.style.removeProperty('--bh'); paneState.set = paneState.msg = true; applyPanes(); },
+};
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]'); if (a && !a.disabled && ACTS[a.dataset.act]){ if (running && BUSY_ACTS.includes(a.dataset.act)){ status('Busy — wait for the current job or press Stop.'); return; } ACTS[a.dataset.act](); return; }
+  const n = e.target.closest('.bbtn[data-node]'); if (n){ setNode(n.dataset.node); return; }
+  const g = e.target.closest('[data-gtab]'); if (g){ showGTab(g.dataset.gtab); return; }
+  const m = e.target.closest('[data-map]'); if (m){ const c = C(), k = m.dataset.map; c.view.map = k === 'region' && c.view.map === 'region' ? 'rmean' : k === 'ktot' && c.view.map === 'ktot' ? 'kin' : k === 'ktot' && c.view.map === 'kin' ? 'kout' : k; ui.selRegion = -1; ui.view = null; showGTab('map'); if (ui.node === 'results') renderSettings(); autosave(); return; }
+  const tg = e.target.closest('[data-tog]'); if (tg && !tg.disabled){ const c = C(); c.view[tg.dataset.tog] = !c.view[tg.dataset.tog]; renderTabs(); scheduleDraw(); return; }
+  const rt = e.target.closest('.rtab'); if (rt){ $$('.rtab').forEach(b => b.setAttribute('aria-selected', b === rt)); $$('.rpage').forEach(p => p.hidden = p.dataset.r !== rt.dataset.r); return; }
+  const mt = e.target.closest('[data-mtab]'); if (mt){ showMTab(mt.dataset.mtab); return; }
+  const pn = e.target.closest('[data-pane]'); if (pn){ paneState[pn.dataset.pane] = !paneState[pn.dataset.pane]; applyPanes(); return; }
+});
+document.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  if (e.key === 'Enter'){ e.preventDefault(); runCase(); } else if (e.key === 's'){ e.preventDefault(); saveProject(); } else if (e.key === 'o'){ e.preventDefault(); openProject(); }
+});
+
+// ---------- layout ----------
+const paneState = {set:true, msg:true};
+function applyPanes(){
+  const w = $('#work'), r = $('.right');
+  $('#setPane').hidden = !paneState.set; $('#setSplit').hidden = !paneState.set;
+  w.style.setProperty('--cols', paneState.set ? 'var(--tw, 250px) 5px var(--sw, 330px) 5px minmax(0, 1fr)' : 'var(--tw, 250px) 5px minmax(0, 1fr)');
+  $('#msgPane').hidden = !paneState.msg; $('#msgSplit').hidden = !paneState.msg;
+  r.style.setProperty('--rows', paneState.msg ? 'minmax(0, 1fr) 5px var(--bh, 170px)' : 'minmax(0, 1fr)');
+  $$('[data-pane]').forEach(b => b.setAttribute('aria-pressed', paneState[b.dataset.pane]));
+  ui.view = null; scheduleDraw();
+}
+$$('.split').forEach(sp => sp.addEventListener('pointerdown', e => {
+  e.preventDefault(); const k = sp.dataset.split, w = $('#work'), r = $('.right');
+  const st = {x:e.clientX, y:e.clientY, tw: $('.tree-pane').getBoundingClientRect().width, sw: $('#setPane').getBoundingClientRect().width, bh: $('#msgPane').getBoundingClientRect().height};
+  const mv = ev => { if (k === 'tw') w.style.setProperty('--tw', clamp(st.tw + ev.clientX - st.x, 150, 500)+'px'); else if (k === 'sw') w.style.setProperty('--sw', clamp(st.sw + ev.clientX - st.x, 240, 640)+'px'); else r.style.setProperty('--bh', clamp(st.bh - (ev.clientY - st.y), 60, 600)+'px'); ui.view = null; scheduleDraw(); };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}));
+new ResizeObserver(() => { scheduleDraw(); if (ui.gtab === '3d' && window.Plotly && $('#p3d .js-plotly-plot')) Plotly.Plots.resize($('#p3d')); }).observe($('.gbody'));
+
+// ---------- init ----------
+function renderAll(){ renderTree(); renderSettings(); renderTabs(); showGTab(ui.gtab); }
+makeWorker();
+try { const s = localStorage.getItem('fluenceAtlas.conditions.v2'); if (s){ P = parseProject(s); caseNo = P.cases.length; } } catch(e){}
+cv.style.cursor = 'grab';
+renderAll();
+log(`Fluence Atlas ${APP_VERSION} — engine ${E.ENGINE_VERSION}. Units: µm, mJ/cm², mJ.`);
+log('DEMO version — work in progress. Results are for exploration; check them before using them in reports.', 'w');
+log('Default: F0 360 mJ/cm², D(1/e²) 160 µm, line scan px 16 µm (Nx = 10), thresholds 290 / 140, cutoff 1 mJ/cm².');
+dlReady.then(() => { if (!dlNS) log('File downloads are not available in this view — Save and Export offer Copy instead.', 'w'); });
+setTimeout(() => runCase(), 150);
+}
+
+</script>
+</body>
+</html>
